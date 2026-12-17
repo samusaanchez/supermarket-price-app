@@ -1,13 +1,17 @@
 const pool = require('../db/pool');
 const path = require('path');
-const Tesseract = require('tesseract.js');
+const ocrWorker = require('../services/ocrWorkerClient');
 const { unlink } = require('node:fs/promises');
 const { PRIVATE_PREFIX, locateReceiptPhoto, publicTicket } = require('../services/receiptPhotos');
 
 const { parsearLineas, parsearCabecera } = require('../services/receiptParsing');
+const { BUSY, createOcrGate } = require('../services/ocrCapacity');
+
+const recognizeOneReceipt = createOcrGate();
 
 // POST /tickets/:id/ocr  (lee la foto del ticket con Tesseract y devuelve líneas)
 async function ocr(req, res) {
+  res.set('Cache-Control', 'no-store');
   const ticketId = req.params.id;
   try {
     const t = await pool.query(
@@ -29,14 +33,24 @@ async function ocr(req, res) {
     const filePath = path.join(foto.directory, foto.filename);
 
     // OCR en español. La primera vez descarga los datos del idioma (tarda).
-    const { data } = await Tesseract.recognize(filePath, 'spa');
-    const texto = data.text || '';
+    const result = await recognizeOneReceipt(() => ocrWorker.recognizeReceipt(filePath));
+    if (result === BUSY) {
+      return res.set('Retry-After', '10').status(503).json({
+        error: { code: 'OCR_OCUPADO', message: 'El lector de tickets está ocupado. Vuelve a intentarlo en unos segundos.' },
+      });
+    }
+    const texto = result;
     const lineas = parsearLineas(texto);
     const cabecera = parsearCabecera(texto);
 
     return res.json({ lineas, cabecera });
   } catch (err) {
-    console.error('Error en OCR del ticket:', err);
+    if (err.code === 'OCR_TIEMPO_AGOTADO') {
+      return res.status(504).json({
+        error: { code: err.code, message: 'La lectura tardó demasiado. Prueba otra foto o añade las líneas a mano.' },
+      });
+    }
+    console.error('Error en OCR del ticket:', err.code || err.name);
     return res.status(500).json({
       error: { code: 'ERROR_OCR', message: 'No se pudo leer el ticket' },
     });

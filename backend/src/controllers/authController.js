@@ -2,17 +2,26 @@ const tokenService = require('../services/token');
 const pool = require('../db/pool');
 const passwordService = require('../services/password');
 
-async function register(req, res) {
-  const { email, password, nombre } = req.body;
+// Matches the bcrypt cost used for real users, without authenticating this value.
+const DUMMY_PASSWORD_HASH = '$2b$10$t1EC7z7q6P0mFWHf0cFXa.wTg8hQq4BKuff5JSPOQbWmucdxtco7O';
 
-  // Validación mínima
-  if (!email || !password) {
-    return res.status(400).json({
-      error: {
-        code: 'DATOS_INVALIDOS',
-        message: 'email y password son obligatorios',
-      },
-    });
+function validEmail(value, { forRegistration = false } = {}) {
+  if (typeof value !== 'string' || !value.trim() || value.length > 255) return false;
+  return !forRegistration || /^[^\s@]+@[^\s@]+$/.test(value.trim());
+}
+
+function badInput(res, message) {
+  return res.status(400).json({ error: { code: 'DATOS_INVALIDOS', message } });
+}
+
+async function register(req, res) {
+  const { email, password, nombre } = req.body ?? {};
+  if (!validEmail(email, { forRegistration: true }) || typeof password !== 'string' ||
+      (nombre != null && (typeof nombre !== 'string' || nombre.length > 255))) {
+    return badInput(res, 'Indica un correo, contraseña y nombre válidos');
+  }
+  if (Buffer.byteLength(password, 'utf8') > 72) {
+    return badInput(res, 'La contraseña no puede superar 72 bytes');
   }
 
   if (password.length < 8) {
@@ -31,7 +40,7 @@ async function register(req, res) {
       `INSERT INTO usuarios (email, password_hash, nombre)
        VALUES ($1, $2, $3)
        RETURNING id, email, nombre, confiabilidad, created_at`,
-      [email.toLowerCase(), passwordHash, nombre || null]
+      [email.trim().toLowerCase(), passwordHash, nombre?.trim() || null]
     );
 
     return res.status(201).json({ user: rows[0] });
@@ -45,7 +54,7 @@ async function register(req, res) {
         },
       });
     }
-    console.error('Error en register:', err);
+    console.error('Error en register:', err.code || err.name);
     return res.status(500).json({
       error: { code: 'ERROR_INTERNO', message: 'Algo falló' },
     });
@@ -53,15 +62,10 @@ async function register(req, res) {
 }
 
 async function login(req, res) {
-  const { email, password } = req.body;
-
-  if (!email || !password) {
-    return res.status(400).json({
-      error: {
-        code: 'DATOS_INVALIDOS',
-        message: 'email y password son obligatorios',
-      },
-    });
+  const { email, password } = req.body ?? {};
+  // Allow passwords registered before the new bcrypt length check.
+  if (!validEmail(email) || typeof password !== 'string' || !password) {
+    return badInput(res, 'email y password son obligatorios');
   }
 
   try {
@@ -75,9 +79,7 @@ async function login(req, res) {
     const user = rows[0];
 
     // Mismo error para "no existe" y "contraseña mal": no damos pistas
-    const passwordOk = user
-      ? await passwordService.verify(password, user.password_hash)
-      : false;
+    const passwordOk = await passwordService.verify(password, user?.password_hash ?? DUMMY_PASSWORD_HASH);
 
     if (!user || !passwordOk) {
       return res.status(401).json({
@@ -106,16 +108,16 @@ async function login(req, res) {
       refreshToken,
     });
   } catch (err) {
-    console.error('Error en login:', err);
+    console.error('Error en login:', err.code || err.name);
     return res.status(500).json({
       error: { code: 'ERROR_INTERNO', message: 'Algo falló' },
     });
   }
 }
 async function refresh(req, res) {
-  const { refreshToken } = req.body;
+  const { refreshToken } = req.body ?? {};
 
-  if (!refreshToken) {
+  if (typeof refreshToken !== 'string' || !refreshToken || refreshToken.length > 4096) {
     return res.status(400).json({
       error: {
         code: 'DATOS_INVALIDOS',
@@ -160,7 +162,7 @@ async function refresh(req, res) {
     const accessToken = tokenService.signAccessToken(payload.sub);
     return res.json({ accessToken });
   } catch (err) {
-    console.error('Error en refresh:', err);
+    console.error('Error en refresh:', err.code || err.name);
     return res.status(500).json({
       error: { code: 'ERROR_INTERNO', message: 'Algo falló' },
     });
