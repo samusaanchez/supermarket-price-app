@@ -13,11 +13,7 @@ class SearchScreen extends StatefulWidget {
   final int? supermercadoId;
   final String? supermercadoNombre;
 
-  const SearchScreen({
-    super.key,
-    this.supermercadoId,
-    this.supermercadoNombre,
-  });
+  const SearchScreen({super.key, this.supermercadoId, this.supermercadoNombre});
 
   @override
   State<SearchScreen> createState() => _SearchScreenState();
@@ -29,7 +25,8 @@ class _SearchScreenState extends State<SearchScreen> {
   List<Map<String, dynamic>> _resultados = [];
   bool _buscando = false;
   String? _error;
-  String _ultimaQuery = '';
+  String _query = '';
+  int _searchGeneration = 0;
 
   @override
   void dispose() {
@@ -38,55 +35,50 @@ class _SearchScreenState extends State<SearchScreen> {
     super.dispose();
   }
 
-  void _onQueryChanged(String query) {
+  void _onQueryChanged(String input) {
+    final query = input.trim();
+    if (query == _query) {
+      // The clear button follows the raw text, even if only spaces changed.
+      setState(() {});
+      return;
+    }
     _debounce?.cancel();
+    final generation = ++_searchGeneration;
+    setState(() {
+      _query = query;
+      _resultados = [];
+      _buscando = query.length >= 2;
+      _error = null;
+    });
+    if (!_buscando) return;
     _debounce = Timer(const Duration(milliseconds: 350), () {
-      _buscar(query.trim());
+      _buscar(query, generation);
     });
   }
 
-  Future<void> _buscar(String query) async {
-    if (query == _ultimaQuery) return;
-    _ultimaQuery = query;
+  bool _isCurrent(int generation) => mounted && generation == _searchGeneration;
 
-    if (query.length < 2) {
-      setState(() {
-        _resultados = [];
-        _buscando = false;
-        _error = null;
-      });
-      return;
-    }
-
-    setState(() {
-      _buscando = true;
-      _error = null;
-    });
-
+  Future<void> _buscar(String query, int generation) async {
+    if (!_isCurrent(generation)) return;
     try {
       final service = context.read<ProductosService>();
       final resultados = await service.buscar(
         query,
         supermercadoId: widget.supermercadoId,
       );
-      if (!mounted) return;
-      // Si el usuario ya escribió algo distinto mientras esperábamos,
-      // descartamos esta respuesta.
-      if (query != _ultimaQuery) return;
+      if (!_isCurrent(generation)) return;
       setState(() {
         _resultados = resultados;
         _buscando = false;
       });
     } on ApiException catch (e) {
-      if (!mounted) return;
-      if (query != _ultimaQuery) return;
+      if (!_isCurrent(generation)) return;
       setState(() {
         _error = e.code == 'QUERY_CORTA' ? null : 'Error al buscar';
         _buscando = false;
       });
     } catch (_) {
-      if (!mounted) return;
-      if (query != _ultimaQuery) return;
+      if (!_isCurrent(generation)) return;
       setState(() {
         _error = 'Error al buscar';
         _buscando = false;
@@ -113,6 +105,7 @@ class _SearchScreenState extends State<SearchScreen> {
           if (_controller.text.isNotEmpty)
             IconButton(
               icon: const Icon(Icons.clear),
+              tooltip: 'Borrar búsqueda',
               onPressed: () {
                 _controller.clear();
                 _onQueryChanged('');
@@ -131,7 +124,7 @@ class _SearchScreenState extends State<SearchScreen> {
     if (_buscando) {
       return const Center(child: CircularProgressIndicator());
     }
-    if (_controller.text.trim().length < 2) {
+    if (_query.length < 2) {
       return const Center(
         child: Padding(
           padding: EdgeInsets.all(24),
@@ -196,9 +189,8 @@ class _SearchScreenState extends State<SearchScreen> {
             Navigator.push(
               context,
               MaterialPageRoute(
-                builder: (_) => ProductDetailScreen(
-                  productoId: p['id'] as String,
-                ),
+                builder: (_) =>
+                    ProductDetailScreen(productoId: p['id'] as String),
               ),
             );
           },
