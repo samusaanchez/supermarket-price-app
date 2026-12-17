@@ -178,6 +178,22 @@ void main() {
   );
 
   test(
+    'an unavailable connection leaves a saved session eligible for retry',
+    () async {
+      final api = ApiClient(
+        client: MockClient((request) async {
+          throw TimeoutException('synthetic timeout');
+        }),
+      );
+      final provider = AuthProvider(AuthService(api, storage: storage));
+      addTearDown(provider.dispose);
+      await provider.bootstrap();
+      expect(provider.canRetrySavedSession, isTrue);
+      expect(await storage.read(key: 'refresh_token'), 'refresh');
+    },
+  );
+
+  test(
     'explicit retry restores a saved session once without a password',
     () async {
       final ready = Completer<http.Response>();
