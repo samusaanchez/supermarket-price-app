@@ -132,3 +132,12 @@ queda pendiente comprobar qué archivo entrega un iPhone físico.
 node --test test/catalogImages.test.js
 # RECEIPT_PHOTO_TEST_DB habilita también la prueba HTTP con PostgreSQL.
 ```
+
+## Altas manuales y coordenadas del mapa
+
+Los identificadores de ficha son enteros positivos. Al añadir una tienda
+manualmente, la API exige latitud y longitud explícitas y dentro de rango.
+El cero solo cuenta si se envía como número o texto decimal; no se deduce de
+un campo vacío. Las respuestas del mapa no se guardan en caché. La validación
+no confirma que el comercio exista ni cambia el estado de las altas manuales.
+El histórico de Madrid sigue siendo una herramienta aparte de revisión.
