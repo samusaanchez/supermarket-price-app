@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'api_client.dart';
 
 class TicketsService {
@@ -33,6 +35,8 @@ class TicketsService {
     final res = await _api.get('/tickets/$id', auth: true);
     return res['ticket'] as Map<String, dynamic>;
   }
+
+  Future<Uint8List> photo(String id) => _api.getTicketPhoto(id);
 
   // OCR del ticket en el backend (Tesseract). Devuelve líneas + cabecera.
   Future<Map<String, dynamic>> ocr(String ticketId) async {

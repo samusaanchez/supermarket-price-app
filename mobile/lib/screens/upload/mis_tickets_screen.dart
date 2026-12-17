@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../services/tickets_service.dart';
-import '../../services/api_client.dart';
+import 'ticket_photo.dart';
 import 'upload_ticket_screen.dart';
 import 'ticket_detail_screen.dart';
 
@@ -101,13 +101,16 @@ class _MisTicketsScreenState extends State<MisTicketsScreen> {
                 return ListTile(
                   leading: ClipRRect(
                     borderRadius: BorderRadius.circular(6),
-                    child: Image.network(
-                      '${ApiClient.origin}${t['foto_url']}',
+                    child: TicketPhoto(
+                      ticketId: t['id'] as String,
                       width: 48,
                       height: 48,
                       fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) =>
-                          const Icon(Icons.receipt_long),
+                      placeholder: const SizedBox(
+                        width: 48,
+                        height: 48,
+                        child: Icon(Icons.receipt_long),
+                      ),
                     ),
                   ),
                   title: Text(

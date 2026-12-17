@@ -1,6 +1,8 @@
 const pool = require('../db/pool');
 const path = require('path');
 const Tesseract = require('tesseract.js');
+const { unlink } = require('node:fs/promises');
+const { PRIVATE_PREFIX, locateReceiptPhoto, publicTicket } = require('../services/receiptPhotos');
 
 // Palabras típicas de un ticket que NO son productos.
 const RUIDO_TICKET =
@@ -86,8 +88,13 @@ async function ocr(req, res) {
       });
     }
 
-    const nombre = path.basename(t.rows[0].foto_url);
-    const filePath = path.join(__dirname, '..', '..', 'uploads', nombre);
+    const foto = locateReceiptPhoto(t.rows[0].foto_url);
+    if (!foto) {
+      return res.status(404).json({
+        error: { code: 'NO_ENCONTRADO', message: 'Foto no encontrada' },
+      });
+    }
+    const filePath = path.join(foto.directory, foto.filename);
 
     // OCR en español. La primera vez descarga los datos del idioma (tarda).
     const { data } = await Tesseract.recognize(filePath, 'spa');
@@ -115,8 +122,7 @@ async function create(req, res) {
     });
   }
 
-  // Ruta pública desde la que se sirve la imagen (carpeta estática /uploads).
-  const fotoUrl = `/uploads/${req.file.filename}`;
+  const fotoUrl = PRIVATE_PREFIX + req.file.filename;
 
   try {
     const { rows } = await pool.query(
@@ -125,8 +131,11 @@ async function create(req, res) {
        RETURNING id, estado, foto_url, created_at`,
       [req.userId, fotoUrl]
     );
-    return res.status(201).json({ ticket: rows[0] });
+    return res.status(201).json({ ticket: publicTicket(rows[0]) });
   } catch (err) {
+    await unlink(req.file.path).catch((cleanupError) => {
+      console.error('No se pudo limpiar la foto del ticket:', cleanupError.code);
+    });
     console.error('Error creando ticket:', err);
     return res.status(500).json({
       error: { code: 'ERROR_INTERNO', message: 'Algo falló' },
@@ -150,7 +159,7 @@ async function list(req, res) {
        ORDER BY t.created_at DESC`,
       [req.userId]
     );
-    return res.json({ tickets: rows });
+    return res.json({ tickets: rows.map(publicTicket) });
   } catch (err) {
     console.error('Error listando tickets:', err);
     return res.status(500).json({
@@ -193,7 +202,7 @@ async function getById(req, res) {
     );
 
     return res.json({
-      ticket: { ...ticketResult.rows[0], items: itemsResult.rows },
+      ticket: { ...publicTicket(ticketResult.rows[0]), items: itemsResult.rows },
     });
   } catch (err) {
     console.error('Error obteniendo ticket:', err);

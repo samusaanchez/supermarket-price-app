@@ -1,5 +1,7 @@
 import 'dart:convert';
-import 'package:flutter/foundation.dart';
+import 'dart:typed_data';
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, kIsWeb, TargetPlatform;
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart' show MediaType;
 
@@ -67,9 +69,9 @@ class ApiClient {
     );
   }
 
-  Future<Map<String, dynamic>> _requestWithRetry(
+  Future<http.Response> _sendWithRetry(
     Future<http.Response> Function() request, {
-    bool auth = false,
+    required bool auth,
   }) async {
     final res = await request();
 
@@ -77,12 +79,34 @@ class ApiClient {
       final newToken = await refreshAccessToken!();
       if (newToken != null) {
         setAccessToken(newToken);
-        final retryRes = await request();
-        return _handleResponse(retryRes);
+        return request();
       }
     }
 
-    return _handleResponse(res);
+    return res;
+  }
+
+  Future<Map<String, dynamic>> _requestWithRetry(
+    Future<http.Response> Function() request, {
+    bool auth = false,
+  }) async => _handleResponse(await _sendWithRetry(request, auth: auth));
+
+  // Build the URL from the ID instead of forwarding the token to a stored URL.
+  Future<Uint8List> getTicketPhoto(String id) async {
+    final uri = Uri.parse('$_baseUrl/tickets/${Uri.encodeComponent(id)}/foto');
+    final response = await _sendWithRetry(
+      () => http.get(uri, headers: _headers(auth: true)),
+      auth: true,
+    );
+    final type = response.headers['content-type'] ?? '';
+    if (response.statusCode != 200 || !type.startsWith('image/')) {
+      throw ApiException(
+        response.statusCode,
+        'FOTO_NO_DISPONIBLE',
+        'No se pudo cargar la foto del ticket',
+      );
+    }
+    return response.bodyBytes;
   }
 
   Future<Map<String, dynamic>> post(
@@ -125,7 +149,9 @@ class ApiClient {
           bytes,
           filename: filename,
           // Etiqueta el tipo (p.ej. image/jpeg) para que el backend no lo rechace.
-          contentType: contentType != null ? MediaType.parse(contentType) : null,
+          contentType: contentType != null
+              ? MediaType.parse(contentType)
+              : null,
         ),
       );
       final streamed = await req.send();
@@ -148,16 +174,16 @@ class ApiClient {
     Map<String, dynamic>? query,
     bool auth = false,
   }) async {
-    final uri = Uri.parse('$_baseUrl$path').replace(
-      queryParameters: query?.map((k, v) => MapEntry(k, v.toString())),
-    );
+    final uri = Uri.parse(
+      '$_baseUrl$path',
+    ).replace(queryParameters: query?.map((k, v) => MapEntry(k, v.toString())));
     return _requestWithRetry(
       () => http.get(uri, headers: _headers(auth: auth)),
       auth: auth,
     );
   }
 
-Future<Map<String, dynamic>> patch(
+  Future<Map<String, dynamic>> patch(
     String path, {
     Map<String, dynamic>? body,
     bool auth = false,
@@ -178,5 +204,4 @@ Future<Map<String, dynamic>> patch(
     if (res.statusCode == 204) return;
     await _handleResponse(res);
   }
-
 }

@@ -16,7 +16,10 @@ curl http://localhost:3000/api/v1/ping
 ```
 
 Las migraciones requieren acceso a la base de datos PostgreSQL y a las
-extensiones `pg_trgm` y `unaccent`. Para generar un secreto aleatorio local
+extensiones `pg_trgm` y `unaccent`. En una base nueva, ejecuta una vez
+`CREATE EXTENSION IF NOT EXISTS pg_trgm;` y
+`CREATE EXTENSION IF NOT EXISTS unaccent;` antes de migrar. Los datos iniciales
+son de demostración, no precios vigentes. Para generar un secreto aleatorio local
 puedes usar `openssl rand -hex 32`. Los tokens de acceso y de renovación tienen
 plazos separados, configurables en `.env`.
 
@@ -28,7 +31,22 @@ plazos separados, configurables en `.env`.
 3. `POST /tickets/emparejar` busca los productos del catálogo que encajan.
 4. `POST /tickets/:id/confirmar` escribe los precios después de la revisión.
 
-Usa tickets sintéticos en desarrollo. Verifica la privacidad de las imágenes
-por propietario antes de abrir el servicio a usuarios.
+`GET /tickets/:id/foto` devuelve los bytes solo al propietario con sesión.
+Los tickets nuevos se guardan fuera de `uploads`; los antiguos conservan sus
+archivos y pasan por la misma comprobación. `/uploads` solo sirve fotos
+registradas en el catálogo que no estén asociadas a un ticket.
+
+Arranca el cliente y el backend de la misma versión. No publiques las carpetas
+`backend/uploads` ni `backend/private-ticket-uploads` desde un proxy o CDN: la
+API comprueba los permisos. Si alguna versión anterior estuvo expuesta, revisa
+sus cachés antes de usar datos reales.
+
+## Pruebas
+
+Desde `backend`, ejecuta `node --test`. Para incluir la prueba de privacidad,
+configura `RECEIPT_PHOTO_TEST_DB` con la URL de un PostgreSQL local de pruebas.
+La prueba crea tablas temporales en una sola conexión y usa archivos sintéticos.
+Para comprobarlo en la app, abre «Mis tickets» y el detalle de un ticket con una
+foto sintética. La foto debe verse sin cambiar el diseño de la pantalla.
 
 Open Food Facts se consulta por código de barras. No interviene en el OCR.

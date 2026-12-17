@@ -9,13 +9,14 @@
   reconocimiento propone texto, precios y cabecera; no publica precios por sí
   solo. Se necesita el paso de confirmación.
 - Integración de catálogo con Open Food Facts por código de barras.
+- Fotos de tickets privadas por propietario en el backend. Las fotos del
+  catálogo conservan su ruta pública.
 
 ## Prioridades, sin cambiar pantallas
 
-1. **Privacidad y seguridad.** Aislar los archivos de tickets de las fotos de
-   catálogo. Comprobar el propietario de la imagen al servirla; verificar la
-   carga autenticada tanto en web como en iPhone. Limitar y validar las subidas
-   antes de añadir usuarios reales.
+1. **Privacidad y seguridad.** Verificar la carga autenticada en un iPhone
+   físico. Reforzar la validación de archivos y los límites de uso antes de
+   abrir la app a usuarios reales.
 2. **OCR medible.** Añadir tickets sintéticos de varias tiendas, incluidos
    totales, impuestos, descuentos, unidades y precios por peso; medir qué líneas
    detecta, qué precios recupera y qué líneas descarta. Controlar los recursos que

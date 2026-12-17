@@ -48,8 +48,9 @@ INSERT INTO productos (nombre, marca, tamano, presentacion, variante, categoria_
   ('Detergente cápsulas',  'Ariel',   '38ud',  'caja',    '', 6);
 
 -- ---------- PRECIOS ----------
+-- Demo prices must not depend on a specific user account.
 INSERT INTO precios (producto_id, supermercado_id, precio, usuario_id, confianza_usuario, fuente)
-SELECT p.id, s.id, precio, '792a69d8-1993-416a-ac9d-63b842c4e1d2', 50, 'manual'
+SELECT p.id, s.id, precio, NULL::uuid, 50, 'manual'
 FROM (VALUES
   ('Coca-Cola',      '2L',    'botella', '',      1, 1.95::numeric),
   ('Coca-Cola',      '2L',    'botella', '',      2, 1.89),
