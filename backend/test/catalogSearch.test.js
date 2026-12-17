@@ -5,7 +5,7 @@ const { test } = require('node:test');
 const { Client } = require('pg');
 const DB = process.env.RECEIPT_PHOTO_TEST_DB;
 
-test('catalog search keeps global and branch-scoped results distinct', {
+test('catalog search and listings keep global, active and inactive branches distinct', {
   skip: !DB && 'Configura RECEIPT_PHOTO_TEST_DB con PostgreSQL de pruebas, pg_trgm y unaccent',
 }, async (t) => {
   process.env.JWT_SECRET = 'synthetic-only-catalog-search-test';
@@ -17,15 +17,18 @@ test('catalog search keeps global and branch-scoped results distinct', {
   t.after(() => db.end());
   await db.query(`
     CREATE TEMP TABLE productos (id text, nombre text, marca text, tamano text, presentacion text,
-      variante text, cantidad_valor numeric, cantidad_unidad text, categoria_id int);
+      variante text, cantidad_valor numeric, cantidad_unidad text, categoria_id int,
+      foto_url text, confianza_promedio numeric);
+    CREATE TEMP TABLE supermercados (id int, activo boolean);
     CREATE TEMP TABLE fotos (producto_id text, url text, estado text,
       votos_positivos int, votos_negativos int, created_at timestamptz);
     CREATE TEMP TABLE valoraciones (producto_id text, calidad int, precio int);
     CREATE TEMP TABLE precios (producto_id text, precio numeric, supermercado_id int, fecha_actualizacion timestamptz);
     SET search_path TO pg_temp, public;
+    INSERT INTO supermercados VALUES (10,true), (20,true), (30,true), (40,false);
     INSERT INTO productos (id, nombre, marca, variante) VALUES ('a','TÉ','','Negro'), ('b','TE','','Verde');
     INSERT INTO precios (producto_id, precio, supermercado_id, fecha_actualizacion) VALUES
-      ('a',1.35,10,'2026-01-01'), ('b',2.40,20,'2026-01-02');
+      ('a',1.35,10,'2026-01-01'), ('b',2.40,20,'2026-01-02'), ('a',0.01,40,'2026-01-01');
   `);
   const calls = t.mock.method(pool, 'query', (...args) => db.query(...args));
   const server = app.listen(0, '127.0.0.1');
@@ -65,4 +68,23 @@ test('catalog search keeps global and branch-scoped results distinct', {
   const empty = await get('q=te&supermercado_id=30');
   assert.equal(empty.status, 200);
   assert.deepEqual((await empty.json()).productos, []);
+  const inactive = await get('q=te&supermercado_id=40');
+  assert.equal(inactive.status, 200);
+  assert.deepEqual((await inactive.json()).productos, []);
+  const catalog = (query) => fetch(`${url.slice(0, -'/buscar'.length)}?${query}`, { headers });
+  for (const [branch, ids] of [['10', ['a']], ['30', []], ['40', []], ['99', []]]) {
+    const page = await catalog(`supermercado_id=${branch}`);
+    assert.equal(page.status, 200);
+    const { productos, paginacion } = await page.json();
+    assert.deepEqual(productos.map(row => row.id), ids);
+    assert.equal(paginacion.total, ids.length);
+  }
+  const globalPage = await catalog('');
+  assert.equal(globalPage.status, 200);
+  assert.deepEqual((await globalPage.json()).productos.map(row => [row.id, row.precio_actual]).sort(), [['a', null], ['b', null]]);
+  const queriesBeforeInvalid = calls.mock.callCount();
+  const invalidBranchOnList = await catalog('supermercado_id=10.5');
+  assert.equal(invalidBranchOnList.status, 400);
+  assert.equal((await invalidBranchOnList.json()).error.code, 'SUPERMERCADO_INVALIDO');
+  assert.equal(calls.mock.callCount(), queriesBeforeInvalid);
 });
