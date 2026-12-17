@@ -241,3 +241,29 @@ una base de producción.
 [bm-caleruega]: https://www.bmsupermercados.es/tienda-14248.htm
 [ah-manzanares]: https://www.ahorramas.com/encuentra-tu-tienda/comunidad-comunidad-de-madrid/madrid/av-del-manzanares-numero90-numero92.html
 [op-supercor]: https://www.supercor.es/tiendas/
+
+## Contraste por cadena: BM en el municipio de Madrid
+
+El 17/12/2026, al seleccionar provincia **Madrid** y población **Madrid** en
+el [localizador de BM][bm-localizador], la lista mostró 34 fichas distintas:
+17 Complet, 16 Urban y 1 Shop. Las cargas censales del 09/12 y del 16/12
+contienen los mismos 16 candidatos BM del piloto. Son dos recuentos de
+fuentes con reglas distintas: la diferencia no mide la cobertura del censo.
+
+En los 16 candidatos del piloto, ocho coinciden en calle y portal con su
+ficha, y un noveno coincide tras comprobar un cambio de nombre:
+Aviador Zorita 48 en el [censo][actividades] y [Comandante Zorita 48 en
+BM][bm-zorita] usan el mismo portal de la misma vía, según el [acuerdo
+municipal][bm-boam] y el código de vía `201600` del [callejero][bm-viario]. Dos casos siguen pendientes:
+[Caleruega][bm-caleruega] (92 en el censo, 90 en BM) y [Pico Balaitús][bm-pico]
+(41 en el censo, 41–47 en BM; el censo registra el acceso por otra calle).
+Otros cinco no tuvieron una coincidencia directa en el localizador; no se
+clasifican como bajas. Este contraste no cambia direcciones ni acredita
+aperturas, precios, stock o la vigencia de toda la cadena. No se importó
+ningún registro ni se publicó el listado del localizador.
+
+[bm-localizador]: https://www.bmsupermercados.es/tiendas.htm
+[bm-zorita]: https://www.bmsupermercados.es/tienda-14249.htm
+[bm-pico]: https://www.bmsupermercados.es/tienda-14268.htm
+[bm-boam]: https://sede.madrid.es/portal/site/tramites/menuitem.b4c91589e7f6a5d829da39e5a8a409a0/?numPagina=1&target=texto&vgnextchannel=741d814231ede410VgnVCM1000000b205a0aRCRD&vgnextfmt=default&vgnextoid=df3f0a21867db510VgnVCM1000001d4a900aRCRD
+[bm-viario]: https://datos.madrid.es/id/dataset/213605-0-callejero-oficial-madrid/resource/213605-2-callejero-oficial-madrid-csv/download/vialesevolucionhistorica_20261122.csv
