@@ -30,15 +30,21 @@ Eso no verifica la cámara, la fototeca, Safari ni el empaquetado de iOS.
    solo el ticket ficticio. Comprueba
    la vista previa, la subida, el OCR, la sucursal y el guardado de los dos
    importes. No se necesita permiso de micrófono para una foto.
-3. Repite con JPEG y HEIC procedentes del teléfono. Anota los formatos que
-   genera el selector y si el OCR puede leerlos; no registres la foto, los
-   metadatos o el token. Si el OCR no puede leer un formato, comprueba que se
-   pueda seguir revisando las líneas manualmente. No des por válida la prueba
-   HEIC en el simulador: [el selector documenta esa limitación][picker].
-4. Comprueba que la foto del ticket solo está disponible en la sesión de
-   prueba de su dueño. Que el selector no solicite todos los metadatos **no**
-   significa que el archivo esté limpio. No uses una foto real como imagen
-   pública de catálogo hasta verificar la eliminación de esos metadatos.
+3. Repite con copias ficticias en JPEG y HEIC. Anota por separado el tipo
+   original, el tipo enviado en el campo `foto`, si la API acepta la subida,
+   y si el OCR obtiene los dos importes. La app envía los bytes que devuelve
+   el selector y, para el tipo, usa el que indica el selector o lo deduce de
+   la extensión. Que una foto HEIC original se suba no demuestra que la API
+   recibiera HEIC. Si no se puede comprobar el formato recibido sin guardar
+   la foto, anótalo como no comprobado. No registres fotos, metadatos ni el
+   token. Si el OCR no puede leer un formato, comprueba que se pueda seguir
+   revisando las líneas manualmente. No des por válida la prueba HEIC en el
+   simulador: [el selector documenta esa limitación][picker].
+4. Cierra la pantalla del ticket y vuelve a abrirlo desde la lista. Comprueba
+   que su foto privada se carga después, por separado de la vista previa y del
+   OCR. Comprueba que solo está disponible en la sesión de prueba de su dueño.
+   Que el selector no solicite todos los metadatos **no** significa que el
+   archivo esté limpio. No uses fotos reales para probar el catálogo.
 
 [picker]: https://pub.dev/packages/image_picker
 
