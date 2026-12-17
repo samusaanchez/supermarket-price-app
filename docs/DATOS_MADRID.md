@@ -45,6 +45,15 @@ de 15 metros también quedan para revisión. Solo devuelve conteos por defecto;
 `--include-details` añade IDs y motivos, sin direcciones ni coordenadas. No
 consulta la red ni modifica la base.
 
+**Qué fecha se está comparando.** Anota el recurso descargado, el día de
+consulta y `fx_carga` por separado. Usa `fx_carga` para identificar la carga,
+no como fecha de visita, apertura o cierre de cada local. La [descripción
+municipal de la extracción][bm-esquema-censo] dice que cada corte recoge la
+última situación registrada. También advierte que no dispone de un
+procedimiento que informe de cuándo cesa una actividad y el local cierra sin
+que aparezca otra. Dos cargas coincidentes no demuestran actividad continua.
+No encontrar el local en la web comercial tampoco demuestra un cierre.
+
 **Ensayo con dos cargas oficiales (17/12/2026).** El [histórico de noviembre
 2026, sección Actividades][actividades-nov26], contiene `fx_carga = 09/12/2026`;
 no es la fecha del mes mostrado en el menú. El [CSV vigente descargado para
