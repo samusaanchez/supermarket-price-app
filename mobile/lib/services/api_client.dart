@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, kIsWeb, TargetPlatform;
+    show defaultTargetPlatform, kIsWeb, kReleaseMode, TargetPlatform;
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart' show MediaType;
 
@@ -21,7 +21,27 @@ class ApiClient {
   //  - Web (Chrome): localhost.
   //  - Emulador Android: 10.0.2.2 apunta al PC anfitrión.
   //  - Resto (iOS sim, escritorio): localhost.
+  static const _originOverride = String.fromEnvironment('API_ORIGIN');
+  static String? get _configuredOrigin {
+    if (_originOverride.isEmpty) return null;
+    final uri = Uri.tryParse(_originOverride.trim());
+    if (uri == null ||
+        (uri.scheme != 'https' && (kReleaseMode || uri.scheme != 'http')) ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        (uri.path.isNotEmpty && uri.path != '/') ||
+        uri.hasQuery ||
+        uri.hasFragment) {
+      throw FormatException(
+        'API_ORIGIN debe ser el origen de la API, sin ruta ni credenciales',
+      );
+    }
+    return uri.origin;
+  }
+
   static String get origin {
+    final configured = _configuredOrigin;
+    if (configured != null) return configured;
     if (kIsWeb) return 'http://localhost:3000';
     if (defaultTargetPlatform == TargetPlatform.android) {
       return 'http://10.0.2.2:3000';

@@ -38,6 +38,26 @@ class TicketsService {
 
   Future<Uint8List> photo(String id) => _api.getTicketPhoto(id);
 
+  static int? suggestStore(
+    List<Map<String, dynamic>> stores,
+    String? chain,
+    String? address,
+  ) {
+    String compact(String? input) =>
+        (input ?? '').trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+    String street(String? input) =>
+        compact(input?.split(RegExp(r',\s*\d{5}\b')).first);
+    final chainName = compact(chain);
+    final addressName = street(address);
+    if (chainName.isEmpty || addressName.isEmpty) return null;
+    final matches = stores.where(
+      (store) =>
+          compact(store['cadena'] as String?) == chainName &&
+          street(store['direccion'] as String?) == addressName,
+    );
+    return matches.length == 1 ? matches.single['id'] as int : null;
+  }
+
   // OCR del ticket en el backend (Tesseract). Devuelve líneas + cabecera.
   Future<Map<String, dynamic>> ocr(String ticketId) async {
     final res = await _api.post('/tickets/$ticketId/ocr', auth: true);
