@@ -9,7 +9,7 @@ const TERMINAL_PRICE = /\s([+\-−]?\s*\d{1,4}[.,]\d{2})\s*(?:€|EUR)?$/i;
 const QUANTITY = /^\d+[.)]?\s+(?:[x×]\s+)?(?=[\p{L}])/u;
 const UNIT_ONLY = /^\d+(?:[.,]\d+)?\s*(?:kg|g|l|ml|ud(?:s)?)\s*[x×@]/i;
 const CHAINS = [
-  'Mercadona', 'Lidl', 'Carrefour', 'Consum', 'Alcampo', 'Aldi',
+  'Mercadona', 'Lidl', 'Carrefour', 'Consum', 'Alcampo', 'Aldi', 'Ahorramas', 'BM Supermercados',
   'Eroski', 'Hipercor', 'Supercor', 'Spar', 'Coviran', 'Froiz',
 ];
 
@@ -101,15 +101,44 @@ function findDate(header, today) {
   return [...found][0];
 }
 
+const MERCHANT_VARIANTS = {
+  Carrefour: '(?: MARKET| EXPRESS| CITY)?',
+  Lidl: '(?: SUPERMERCADOS)?',
+  Dia: '(?: MARKET| GO)?',
+};
+const MERCHANT_TAIL = '(?: SUPERMERCADOS?)?(?: S[ ]?A[ ]?U?| S[ ]?L[ ]?U?)?';
+const STREET = /^(?:C\s*\/\s*|(?:CALLE|AVDA|AV|AVENIDA|PLAZA|PZA|PASEO|CTRA|CARRETERA|RONDA)\.?\s+)\p{L}/u;
+const HOUSE_NUMBER = /(?:^|\s)\d{1,4}(?:\s*[A-Z])?(?=\s|[,.)]|$)/;
+
+function findChain(lines) {
+  const brands = new Set();
+  for (const value of lines) {
+    const signature = value.replace(/[.,]/g, ' ').trim().replace(/\s+/g, ' ');
+    for (const brand of [...CHAINS, 'Dia']) {
+      const pattern = new RegExp(`^(?:(?:SUPER|HIPER)MERCADOS? )?${normalize(brand)}${MERCHANT_VARIANTS[brand] ?? ''}${MERCHANT_TAIL}$`);
+      if (pattern.test(signature)) brands.add(brand);
+    }
+  }
+  return brands.size === 1 ? [...brands][0] : null;
+}
+
 function parsearCabecera(textoCrudo, now = new Date()) {
   const header = textoCrudo.split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 10);
   const plain = header.map(normalize);
-  const streetAt = plain.findIndex((line) => /^(?:C\s*\/\s*|(?:CALLE|AVDA|AV|AVENIDA|PLAZA|PZA|PASEO|CTRA|CARRETERA|RONDA)\.?\s+)\p{L}/u.test(line));
-  const zipAt = plain.findIndex((line) => /^\d{5}\s+[A-Z]{3,}\b/.test(line));
-  const direccion = [streetAt, zipAt].filter((i) => i >= 0).map((i) => header[i]).join(', ') || null;
-  let cadena = CHAINS.find((name) => new RegExp(`\\b${normalize(name)}\\b`).test(plain.join(' '))) || null;
-  if (!cadena && plain.some((line) => /^(?:SUPERMERCADOS?\s+)?DIA(?:\s+(?:MARKET|GO))?$/.test(line))) cadena = 'Dia';
-  return { cadena, direccion, fecha: findDate(header, calendarDay(now)) };
+  const addresses = new Map();
+  for (const [index, line] of plain.entries()) {
+    if (!STREET.test(line) || !HOUSE_NUMBER.test(line)) continue;
+    const key = line.replace(/\s+/g, ' ');
+    if (!addresses.has(key)) addresses.set(key, index);
+  }
+  let direccion = null;
+  if (addresses.size === 1) {
+    const [streetAt] = addresses.values();
+    const after = streetAt + 1;
+    const zip = /^\d{5}\s+[A-Z]{3,}\b/.test(plain[after] ?? '') ? header[after] : null;
+    direccion = [header[streetAt], zip].filter(Boolean).join(', ');
+  }
+  return { cadena: findChain(plain), direccion, fecha: findDate(header, calendarDay(now)) };
 }
 
 module.exports = { analizarLineas, parsearLineas, parsearCabecera };
