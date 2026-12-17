@@ -155,3 +155,28 @@ API][op-fields] y [dataset original][op-hf]. No se importaron datos reales.
 [op-data]: https://openfoodfacts.github.io/open-prices/guides/data/
 [op-fields]: https://openfoodfacts.github.io/documentation/docs/Open-prices/prices/prices_list/
 [op-hf]: https://huggingface.co/datasets/openfoodfacts/open-prices
+
+## Segunda tanda de sucursales contrastadas
+
+Se añadieron tres direcciones con ficha oficial a la revisión manual: [ALDI,
+General Ricardos 55][aldi-ricardos]; [Alcampo, Sierra Vieja 78][alcampo-sierra];
+y [BM Urban, Paseo de las Delicias 92][bm-delicias]. Son establecimientos de
+Madrid, no precios ni inventario. La [ficha de BM Caleruega][bm-caleruega]
+publica el 90 frente al 92 censal; ese caso se deja pendiente. [Ahorramas
+Manzanares][ah-manzanares] publica un rango 90–92, mientras que la ficha
+censal revisada tiene el 90: no se elige un acceso sin comprobarlo. El
+[localizador general de Supercor][op-supercor] no bastó para corroborar las
+direcciones revisadas: no se añadieron sucursales de esa cadena a esta tanda.
+
+Con las tres nuevas y las tres anteriores se repitió la simulación del
+importador en una base PostgreSQL desechable. Las seis podrían entrar como
+inactivas según esa base de prueba. La base quedó con sus cinco tiendas de
+demostración y cero referencias nuevas. No fue una importación real ni una
+comprobación contra una base de producción.
+
+[aldi-ricardos]: https://www.aldi.es/encuentra-tu-supermercado/madrid/calle-del-general-ricardos-55/4146048.html
+[alcampo-sierra]: https://www.compraonline.alcampo.es/content/sup_882_16823421964072265143
+[bm-delicias]: https://www.bmsupermercados.es/tienda-14241.htm
+[bm-caleruega]: https://www.bmsupermercados.es/tienda-14248.htm
+[ah-manzanares]: https://www.ahorramas.com/encuentra-tu-tienda/comunidad-comunidad-de-madrid/madrid/av-del-manzanares-numero90-numero92.html
+[op-supercor]: https://www.supercor.es/tiendas/
