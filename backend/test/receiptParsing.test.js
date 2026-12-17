@@ -141,6 +141,18 @@ test('OCR omits whole abbreviated settlement labels without matching product tex
     .concat({ linea: 6, motivo: 'importe_final_no_claro' }));
 });
 
+test('OCR leaves the store address unset when a civic suffix may be on the next line', () => {
+  const header = (address) => parsearCabecera(`DIA\n${address}`);
+  assert.deepEqual(header('CALLE MUESTRA 42\nB\n28000 MADRID'), { cadena: 'Dia', direccion: null, fecha: null });
+  assert.equal(header('CALLE MUESTRA 42\nBIS\n28000 MADRID').direccion, null);
+  assert.equal(header('CALLE MUESTRA 42\nB, 28000 MADRID').direccion, null);
+  assert.equal(header('CALLE MUESTRA 42\nA.').direccion, null);
+  assert.equal(header('CALLE MUESTRA\n42 B\n28000 MADRID').direccion, null);
+  assert.equal(header('CALLE MUESTRA 42\n28000 MADRID').direccion, 'CALLE MUESTRA 42, 28000 MADRID');
+  assert.equal(header('CALLE MUESTRA 42 B\n28000 MADRID').direccion, 'CALLE MUESTRA 42 B, 28000 MADRID');
+  assert.equal(header('CALLE MUESTRA 42\nPAN MOLDE 1,35').direccion, 'CALLE MUESTRA 42');
+});
+
 test('OCR does not suggest bare settlement amounts as product prices', () => {
   const { lineas, revision } = analizarLineas([
     'CAFÉ MOLIDO 1,29', 'PAGO MÓVIL: 1,29 EUR', 'ENTREGADO 5,00',
