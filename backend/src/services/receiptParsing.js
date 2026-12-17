@@ -74,17 +74,34 @@ function parsearLineas(textoCrudo) {
   return analizarLineas(textoCrudo).lineas;
 }
 
-function findDate(text) {
-  for (const match of text.matchAll(/\b(\d{1,2})([/\-])(\d{1,2})\2(\d{4})\b/g)) {
-    const [, day, , month, year] = match;
-    const iso = `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
-    const date = new Date(`${iso}T00:00:00Z`);
-    if (!Number.isNaN(date.getTime()) && date.toISOString().startsWith(iso)) return iso;
-  }
-  return null;
+const MADRID_DAY = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit',
+});
+const NOT_PURCHASE_DATE = /\b(?:CADUCIDAD|CADUCA|CONSUMO PREFERENTE|CONSUMIR ANTES|VENCE|LOTE|PROMOCION|OFERTA|VALE|CUPON|VALID[AO] (?:HASTA|DESDE)|DEVOLUCIONES?|PAGO|TARJETA|CAJERO)\b/i;
+
+function calendarDay(now) {
+  const parts = Object.fromEntries(MADRID_DAY.formatToParts(now).map(({ type, value }) => [type, value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
-function parsearCabecera(textoCrudo) {
+function findDate(header, today) {
+  const found = new Set();
+  for (const line of header) {
+    if (NOT_PURCHASE_DATE.test(normalize(line))) continue;
+    const markers = line.matchAll(/\b(?:(\d{4})-(\d{2})-(\d{2})|(\d{1,2})([/\-])(\d{1,2})\5(\d{4}|\d{2}))\b/g);
+    for (const [, isoYear, isoMonth, isoDay, day, , month, year] of markers) {
+      if (year?.length === 2) return null;
+      const date = `${isoYear ?? year}-${(isoMonth ?? month).padStart(2, '0')}-${(isoDay ?? day).padStart(2, '0')}`;
+      const utc = new Date(`${date}T00:00:00Z`);
+      if (!Number.isFinite(utc.getTime()) || utc.toISOString().slice(0, 10) !== date || date.startsWith('0000-') || date > today) return null;
+      found.add(date);
+    }
+  }
+  if (found.size !== 1) return null;
+  return [...found][0];
+}
+
+function parsearCabecera(textoCrudo, now = new Date()) {
   const header = textoCrudo.split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 10);
   const plain = header.map(normalize);
   const streetAt = plain.findIndex((line) => /^(?:C\s*\/\s*|(?:CALLE|AVDA|AV|AVENIDA|PLAZA|PZA|PASEO|CTRA|CARRETERA|RONDA)\.?\s+)\p{L}/u.test(line));
@@ -92,7 +109,7 @@ function parsearCabecera(textoCrudo) {
   const direccion = [streetAt, zipAt].filter((i) => i >= 0).map((i) => header[i]).join(', ') || null;
   let cadena = CHAINS.find((name) => new RegExp(`\\b${normalize(name)}\\b`).test(plain.join(' '))) || null;
   if (!cadena && plain.some((line) => /^(?:SUPERMERCADOS?\s+)?DIA(?:\s+(?:MARKET|GO))?$/.test(line))) cadena = 'Dia';
-  return { cadena, direccion, fecha: findDate(textoCrudo) };
+  return { cadena, direccion, fecha: findDate(header, calendarDay(now)) };
 }
 
 module.exports = { analizarLineas, parsearLineas, parsearCabecera };
