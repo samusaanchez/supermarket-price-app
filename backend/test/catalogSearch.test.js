@@ -87,4 +87,24 @@ test('catalog search and listings keep global, active and inactive branches dist
   assert.equal(invalidBranchOnList.status, 400);
   assert.equal((await invalidBranchOnList.json()).error.code, 'SUPERMERCADO_INVALIDO');
   assert.equal(calls.mock.callCount(), queriesBeforeInvalid);
+
+  // Accent/case normalization applies to the brand as well as the product.
+  await db.query(`INSERT INTO productos (id, nombre, marca) VALUES ('c','GALLETAS','CAFÉ ÁMBAR');
+    INSERT INTO precios (producto_id, precio, supermercado_id, fecha_actualizacion)
+      VALUES ('c',3.15,10,'2026-04-15');`);
+  for (const query of ['cafe ambar', ' CAFÉ Ámbar ']) {
+    const response = await get(`q=${encodeURIComponent(query)}`);
+    assert.equal(response.status, 200);
+    const { productos } = await response.json();
+    assert.deepEqual(productos.map(({ id, precio_actual }) => [id, precio_actual]), [['c', null]]);
+  }
+  const inBranch = await get('q=cafe%20ambar&supermercado_id=10');
+  assert.equal(inBranch.status, 200);
+  assert.deepEqual((await inBranch.json()).productos.map(({ id, precio_actual }) => [id, Number(precio_actual)]), [['c', 3.15]]);
+  const otherBranch = await get('q=cafe%20ambar&supermercado_id=20');
+  assert.equal(otherBranch.status, 200);
+  assert.deepEqual((await otherBranch.json()).productos, []);
+  const dateOnly = await get('q=15%2F04%2F2026');
+  assert.equal(dateOnly.status, 200);
+  assert.deepEqual((await dateOnly.json()).productos, []);
 });
