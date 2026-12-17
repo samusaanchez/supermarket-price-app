@@ -3,6 +3,8 @@ const DISCOUNT = /^(?:DESCUENTO|DTO\.?|CUPON|AHORRO|PROMOCION)\b/i;
 const PAYMENT_LINE = /^(?:A PAGAR|PAGADO|PAGO CON|BIZUM|SU VUELTA|DEVOLUCION|SALDO|PUNTOS|N[.º°]? ARTICULOS)\b/i;
 // Match only a whole settlement label followed directly by an amount.
 const SETTLEMENT_AMOUNT = /^(?:PAGO MOVIL|COBRADO|ENTREGADO|A DEVOLVER|PAGO EN METALICO|METALICO (?:ENTREGADO|RECIBIDO)|(?:ENTREGADO|RECIBIDO) EN METALICO|VUELTO(?: ENTREGADO| RECIBIDO)?)(?:\s*:\s*|\s+)[+\-−]?\s*\d+[.,]\d{2}\s*(?:€|EUR)?$/i;
+// Short receipt labels must occupy the whole line before the amount.
+const ABBREVIATED_SETTLEMENT_AMOUNT = /^(?:TARJ\.? (?:CRED(?:ITO)?|DEB(?:ITO)?)\.?|PAGO TPV|ENTR\. EFEC\.?|CAMB\.)(?:\s*:\s*|\s+)[+\-−]?\s*\d+[.,]\d{2}\s*(?:€|EUR)?$/i;
 const SAVINGS_LINE = /^(?:HA AHORRADO|VALE DESCUENTO)\b/i;
 const WEIGHT_DETAIL = /\b\d+(?:[.,]\d+)?\s*(?:kg|g)\b/i;
 const OFFER_DETAIL = /\b(?:DTO|OFERTA|PROMOCION|\d+[aª]?\s+UNIDAD|\d+\s*[x×]\s*\d+)\b/i;
@@ -48,6 +50,7 @@ function analizarLineas(textoCrudo) {
       continue;
     }
     if (PAYMENT_LINE.test(normalized) || SETTLEMENT_AMOUNT.test(normalized) ||
+        ABBREVIATED_SETTLEMENT_AMOUNT.test(normalized) ||
         NON_PRODUCT.test(normalized) || /^\d+\s*%/.test(line)) {
       omit('pago_impuesto_o_cabecera');
       continue;
