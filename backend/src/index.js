@@ -1,6 +1,7 @@
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
+const { corsOrigins } = require('./services/corsOrigins');
 const { getCatalogPhoto } = require('./services/receiptPhotos');
 const authRoutes = require('./routes/auth');
 const supermercadosRoutes = require('./routes/supermercados');
@@ -14,7 +15,16 @@ const ticketsRoutes = require('./routes/tickets');
 const fotosRoutes = require('./routes/fotos');
 const reclamacionesRoutes = require('./routes/reclamaciones');
 
-app.use(cors());
+app.use((req, res, next) => {
+  res.vary('Origin');
+  next();
+});
+app.use(cors({
+  origin: corsOrigins(),
+  methods: ['GET', 'HEAD', 'POST', 'PATCH', 'DELETE'],
+  allowedHeaders: ['Authorization', 'Content-Type'],
+  exposedHeaders: ['Retry-After'],
+}));
 app.use(express.json());
 
 // Serve registered catalog photos, not the shared upload directory.
