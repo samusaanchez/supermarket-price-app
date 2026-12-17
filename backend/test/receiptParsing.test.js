@@ -120,3 +120,18 @@ test('OCR notes clearly unreadable amounts without guessing or treating IDs as p
   assert.deepEqual(revision.omitidas, [1, 2, 3, 4].map((linea) => ({ linea, motivo: 'importe_final_no_claro' }))
     .concat({ linea: 7, motivo: 'descuento' }));
 });
+
+test('Tesseract and the parser distinguish price lines in a printed synthetic receipt', {
+  skip: process.env.RECEIPT_OCR_SMOKE !== '1' && 'Configura RECEIPT_OCR_SMOKE=1 para probar el motor',
+  timeout: 15000,
+}, async () => {
+  const { recognizeReceipt } = require('../src/services/ocrWorkerClient');
+  const text = await recognizeReceipt(path.join(__dirname, 'ticket-rates-synthetic.png'));
+  const { lineas, revision } = analizarLineas(text);
+  assert.deepEqual(lineas.map((line) => line.precio), [1.29, 0.90]);
+  assert.match(lineas[0].texto, /^LECHE ENTERA$/);
+  assert.match(lineas[1].texto, /^NARANJA\b/);
+  assert.ok(revision.dudas[0].motivos.includes('precio_de_referencia'));
+  assert.equal(revision.omitidas.filter((line) => line.motivo === 'detalle_de_unidad').length, 3);
+  assert.ok(revision.omitidas.some((line) => line.motivo === 'importe_final_no_claro'));
+});
