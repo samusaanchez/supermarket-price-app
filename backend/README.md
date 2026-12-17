@@ -49,4 +49,9 @@ La prueba crea tablas temporales en una sola conexión y usa archivos sintético
 Para comprobarlo en la app, abre «Mis tickets» y el detalle de un ticket con una
 foto sintética. La foto debe verse sin cambiar el diseño de la pantalla.
 
+Las pruebas de extracción desde texto sintético se ejecutan con `node --test`.
+Usa `RECEIPT_OCR_SMOKE=1` para probar también Tesseract con una imagen ficticia;
+en el primer uso puede necesitar bajar los datos del idioma. El OCR propone
+líneas y el ticket debe seguir pendiente hasta la revisión y confirmación.
+
 Open Food Facts se consulta por código de barras. No interviene en el OCR.
