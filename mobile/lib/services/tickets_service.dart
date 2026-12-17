@@ -45,8 +45,14 @@ class TicketsService {
   ) {
     String compact(String? input) =>
         (input ?? '').trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
-    String street(String? input) =>
-        compact(input?.split(RegExp(r',\s*\d{5}\b')).first);
+    String street(String? input) {
+      final streetName = compact(input?.split(RegExp(r',\s*\d{5}\b')).first);
+      return streetName
+          .replaceFirst(RegExp(r'^c\s*/\s*'), 'calle ')
+          .replaceFirst(RegExp(r'^(?:avda|av)\.?\s+'), 'avenida ')
+          .replaceFirst(RegExp(r'^pza\.?\s+'), 'plaza ');
+    }
+
     final chainName = compact(chain);
     final addressName = street(address);
     if (chainName.isEmpty || addressName.isEmpty) return null;
