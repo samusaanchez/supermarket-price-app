@@ -186,3 +186,57 @@ test('reused article codes depend on a confirmed purchase date and current evide
   assert.notEqual(scopedRevision({ ...input, lineId: 'line-1' }),
     scopedRevision({ ...input, lineId: 'line-1', purchaseDate: '2025-12-31' }));
 });
+
+// Intentionally selected synthetic cases. Counts measure these scenarios, not
+// accuracy on photographed receipts, production catalogue coverage or users.
+test('compare current PostgreSQL text candidates with the shadow evidence matrix', {
+  skip: !process.env.RECEIPT_PHOTO_TEST_DB && 'Configura RECEIPT_PHOTO_TEST_DB con un PostgreSQL de pruebas',
+}, async (t) => {
+  const { Client } = require('pg');
+  const { matchRows } = require('../src/services/receiptMatching');
+  const client = new Client({ connectionString: process.env.RECEIPT_PHOTO_TEST_DB });
+  await client.connect();
+  t.after(() => client.end());
+  await client.query(`CREATE TEMP TABLE productos (
+    id text, nombre text, marca text, tamano text, presentacion text, variante text
+  ); INSERT INTO productos VALUES
+    ('a250','SEMILLAS','TOSTADAS','250 g','BOLSA',NULL),
+    ('b500','SEMILLAS','TOSTADAS','500 g','BOLSA',NULL),
+    ('c750','SEMILLAS','TOSTADAS','750 g','BOLSA',NULL),
+    ('d1000','SEMILLAS','TOSTADAS','1 kg','BOLSA',NULL),
+    ('tea','TÉ','NEGRO','20 bolsas','CAJA',NULL);`);
+  const [seeds, tea] = await matchRows(client, [
+    { texto: 'SEMILLAS TOSTADAS', precio: 2.75 }, { texto: 'TÉ NEGRO', precio: 1.50 },
+  ]);
+  assert.equal(seeds.clasificacion, 'revisar');
+  assert.equal(tea.clasificacion, 'auto');
+  const toCandidates = ({ candidatos }) => candidatos.map(({ id, tamano, similitud }) =>
+    ({ id, size: tamano, textScore: Number(similitud) }));
+  const base = toCandidates(seeds);
+  assert.deepEqual(base.map(({ id }) => id), ['a250', 'b500', 'c750']);
+  const extraFromVerifiedMapping = { id: 'd1000', size: '1 kg' };
+  const scenarios = [
+    ['same-branch observation', base, { observations: [observation('b500', 'branch-a', '2026-08-14')] }, 'b500', 'b500'],
+    ['visible size', base, { size: '750 g' }, 'c750', 'c750'],
+    ['valid code outside text shortlist', [...base, extraFromVerifiedMapping], { code: '00024', mappings: [mapping('d1000', '2026-08-12')] }, 'd1000', 'd1000'],
+    ['same chain is not same branch', base, { observations: [observation('b500', 'branch-b', '2026-08-14')] }, 'b500', 'a250'],
+    ['ambiguous without evidence', base, {}, null, 'a250'],
+    ['price similarity is not identity', base, { printedPrice: 2.75 }, null, 'a250'],
+    ['text already correct', toCandidates(tea), {}, 'tea', 'tea'],
+  ];
+  let labelled = 0;
+  let before = 0;
+  let after = 0;
+  for (const [name, candidates, signal, expected, top] of scenarios) {
+    const shadow = propose({ ...context, ...signal, candidates });
+    assert.equal(shadow.ordered[0], top, name);
+    assert.equal(shadow.needsConfirmation, true, name);
+    assert.equal(shadow.codeHint, name === 'valid code outside text shortlist' ? 'd1000' : null, name);
+    if (expected !== null) {
+      labelled++;
+      before += Number(candidates[0].id === expected);
+      after += Number(shadow.ordered[0] === expected);
+    }
+  }
+  assert.deepEqual({ labelled, before, after }, { labelled: 5, before: 1, after: 4 });
+});
