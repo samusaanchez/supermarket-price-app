@@ -40,6 +40,18 @@ test('OCR: Tesseract lee un ticket sintético en español', {
 });
 
 
+test('OCR omits cash tendered only when it is a whole settlement label', () => {
+  const { lineas, revision } = analizarLineas([
+    'GALLETA AVENA 2,35', 'METÁLICO ENTREGADO 5,00', 'METALICO ENTREGADO: 8,00 EUR',
+    'ESTUCHE METÁLICO 3,45',
+  ].join('\n'));
+  assert.deepEqual(lineas, [
+    { texto: 'GALLETA AVENA', precio: 2.35 },
+    { texto: 'ESTUCHE METÁLICO', precio: 3.45 },
+  ]);
+  assert.deepEqual(revision.omitidas, [2, 3].map((linea) => ({ linea, motivo: 'pago_impuesto_o_cabecera' })));
+});
+
 test('OCR separates payment lines and reports ambiguity without rewriting amounts', () => {
   const { lineas, revision } = analizarLineas([
     '7UP LIMA 1,20', '2 LECHE 0,95 1,90', 'PLATANO 0,452 kg 0,90', 'PAN 1,35 A',
