@@ -37,7 +37,11 @@ test('quantity writes reject malformed values and preserve the rest of the list'
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise((resolve) => server.close(resolve)));
-  const root = `http://127.0.0.1:${server.address().port}/api/v1/listas/${list}/items`;
+  const ownerUrl = `http://127.0.0.1:${server.address().port}/api/v1/listas/${list}`;
+  const root = `${ownerUrl}/items`;
+  const unauthorized = await fetch(`${ownerUrl}/comparar`);
+  assert.equal(unauthorized.status, 401);
+  assert.equal(unauthorized.headers.get('cache-control'), 'no-store');
   function request(method, body, user = owner) {
     const headers = { Authorization: `Bearer ${signAccessToken(user)}`, 'Content-Type': 'application/json' };
     return fetch(method === 'PATCH' ? `${root}/${itemA}` : root, { method, body: JSON.stringify(body), headers });
@@ -71,6 +75,7 @@ test('quantity writes reject malformed values and preserve the rest of the list'
   }
   const add = await request('POST', { producto_id: productC });
   assert.equal(add.status, 201);
+  assert.equal(add.headers.get('cache-control'), 'no-store');
   assert.equal((await add.json()).item.cantidad, 1);
   const increment = await request('POST', { producto_id: productC, cantidad: '3' });
   assert.equal(increment.status, 201);
