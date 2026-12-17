@@ -43,7 +43,10 @@ usando la API normalmente; CORS no sustituye la autenticación.
    10 MB, después de comprobar que la cabecera coincide con su tipo declarado.
    Requiere sesión. Validar la cabecera no garantiza que el OCR pueda leerla.
 2. `POST /tickets/:id/ocr` comprueba el propietario y usa Tesseract.js en español
-   para proponer líneas y datos de cabecera. Puede tardar más en el primer uso.
+   para proponer líneas y datos de cabecera. Carga `spa.traineddata` desde
+   `backend/` o desde el directorio absoluto opcional `OCR_LANG_DIR`. No descarga
+   el modelo durante la lectura. Si no está disponible, devuelve `503` y la
+   edición manual sigue funcionando.
    Se procesa un ticket por proceso a la vez, sin cola. Si está ocupado, la API
    devuelve `503` con `Retry-After`. Si una lectura supera 60 segundos, se
    termina su proceso de lectura y se devuelve `504`. La revisión manual
@@ -80,15 +83,15 @@ foto sintética. La foto debe verse sin cambiar el diseño de la pantalla.
 
 Las pruebas de extracción desde texto sintético se ejecutan con `node --test`.
 Usa `RECEIPT_OCR_SMOKE=1` para probar también Tesseract con una imagen ficticia;
-en el primer uso puede necesitar bajar los datos del idioma. El OCR propone
+con el modelo local incluido en el repositorio. El OCR propone
 líneas y el ticket debe seguir pendiente hasta la revisión y confirmación.
 
 ### Ciclo completo con un ticket sintético
 
 Crea una base PostgreSQL local **vacía y desechable** cuyo nombre empiece por
 `receipt_smoke_`. Usa una cuenta local que pueda activar `pg_trgm` y `unaccent`.
-Desde `backend`, con `spa.traineddata` ya cargado para no descargarlo durante
-la prueba, apunta a esa base y ejecuta:
+Desde `backend`, con el archivo local `spa.traineddata` disponible, apunta a
+esa base y ejecuta:
 
 ```bash
 RECEIPT_FLOW_SMOKE_DB=postgresql://usuario@127.0.0.1:5432/receipt_smoke_local \
