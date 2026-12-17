@@ -151,7 +151,7 @@ confianza disponible cuando se confirmó el dato; no se propagan por cadena.
 | Carrefour, Conde de Peñalver 15 y 17 | [La ficha de Carrefour Market sitúa el local en el 15][car-penalver]. | El 15 tiene respaldo; no cargar el 17 como segundo local. |
 | Ahorramas, Víctor Manuel III 9 y 11 A | [Ahorramas publica el 11][ah-victor]. | El 11 y el 11 A son portales distintos; ambos registros censales quedan pendientes de correspondencia. |
 | Mercadona, Pintor Juan Gris 3 y San Germán 6 | [Mercadona indica el 3][merc-gris]; [Alimarket describe la esquina con San Germán 6][ali-gris]. | No duplicar esa esquina. |
-| Dia, Oña 119 y 123 | [Dia publica el 123][dia-ona]. | El 123 tiene respaldo; dejar el 119 pendiente. |
+| Dia, Oña 119 y 123 | [Dia publica el 123][dia-ona]. | El 123 tiene respaldo comercial; el 119 sigue pendiente y no se trata como una baja. |
 | Alcampo, Paseo de la Esperanza 45 | La [ficha oficial de Alcampo][alcampo] indica 51. | Mantener fuera hasta comprobar el acceso y la correspondencia; no sustituir números a ciegas. |
 
 **Lidl, Plaza de Tirso de Molina 16, contraste del 17/12/2026.** Las
@@ -181,6 +181,14 @@ distingue tres portales en la misma vía: 9, 11 y 11 A. La [ficha de
 Ahorramas][ah-victor] publica el 11, sin letra, y no identifica ninguno de
 los dos registros censales. Mantener ambos pendientes: no equiparar el 11
 con el 11 A, sustituir el 9 ni deducir una segunda tienda o un cierre.
+
+**Dia, calle Oña, contraste del 17/12/2026.** Las cargas censales del
+[9][actividades-nov26] y [16 de diciembre][actividades] mantienen dos locales,
+en el 119 y el 123. En cada uno coinciden el portal de edificio y el de acceso
+por «Puerta Calle», sin letra. El [callejero oficial][callejero-portales]
+distingue ambos portales; el [buscador de Dia][dia-ona] sí muestra la dirección
+123. Esa ficha no corrobora el 119, pero tampoco permite darlo de baja ni
+fusionar los registros. Mantener la duda separada y no importar por proximidad.
 
 **Alcampo, Paseo de la Esperanza, contraste del 17/12/2026.** El [histórico
 con carga del 09/12/2026][actividades-nov26] y el [vigente con carga del
