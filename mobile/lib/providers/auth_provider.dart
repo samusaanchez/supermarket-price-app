@@ -10,6 +10,11 @@ class AuthProvider extends ChangeNotifier {
   AuthStatus _status = AuthStatus.unknown;
   Map<String, dynamic>? _user;
   String? _lastError;
+  bool _retrySavedSession = false;
+  bool _restoring = false;
+  bool _passwordLoginInFlight = false;
+  bool _disposed = false;
+  int _restoreRevision = 0;
 
   AuthProvider(this._authService) {
     _authService.onSessionExpired = _clearSessionState;
@@ -17,11 +22,14 @@ class AuthProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _authService.onSessionExpired = null;
     super.dispose();
   }
 
   void _clearSessionState() {
+    _restoreRevision++;
+    _retrySavedSession = false;
     _user = null;
     _status = AuthStatus.unauthenticated;
     notifyListeners();
@@ -31,27 +39,55 @@ class AuthProvider extends ChangeNotifier {
   Map<String, dynamic>? get user => _user;
   String? get lastError => _lastError;
 
+  bool get canRetrySavedSession => _retrySavedSession;
+  bool get restoringSavedSession => _restoring;
+
   Future<void> bootstrap() async {
+    if (_status == AuthStatus.unknown) await _restoreSavedSession();
+  }
+
+  Future<void> retrySavedSession() async {
+    if (_retrySavedSession && _status == AuthStatus.unauthenticated) {
+      await _restoreSavedSession();
+    }
+  }
+
+  Future<void> _restoreSavedSession() async {
+    if (_restoring || _passwordLoginInFlight || _disposed) return;
+    _restoring = true;
+    final revision = _restoreRevision;
+    notifyListeners();
     try {
       final user = await _authService.tryRestoreSession();
-      if (_status != AuthStatus.unknown) return;
+      if (_disposed || revision != _restoreRevision) return;
       _user = user;
+      _retrySavedSession = false;
+      _lastError = null;
       _status = user == null
           ? AuthStatus.unauthenticated
           : AuthStatus.authenticated;
-    } catch (e) {
-      if (_status != AuthStatus.unknown) return;
-      // The API may be offline. Keep stored credentials and leave the splash screen.
-      _lastError = _humanError(e);
+    } catch (error) {
+      if (_disposed || revision != _restoreRevision) return;
+      _lastError = _humanError(error);
+      _retrySavedSession =
+          error is ApiException &&
+          (error.code == 'ERROR_RED' ||
+              error.code == 'RESPUESTA_NO_VALIDA' ||
+              error.statusCode >= 500);
       _status = AuthStatus.unauthenticated;
+    } finally {
+      _restoring = false;
+      if (!_disposed) notifyListeners();
     }
-    notifyListeners();
   }
 
   Future<bool> login({required String email, required String password}) async {
+    if (_restoring || _passwordLoginInFlight) return false;
+    _passwordLoginInFlight = true;
     _lastError = null;
     try {
       final user = await _authService.login(email: email, password: password);
+      _retrySavedSession = false;
       _user = user;
       _status = AuthStatus.authenticated;
       notifyListeners();
@@ -60,6 +96,8 @@ class AuthProvider extends ChangeNotifier {
       _lastError = _humanError(e);
       notifyListeners();
       return false;
+    } finally {
+      _passwordLoginInFlight = false;
     }
   }
 
