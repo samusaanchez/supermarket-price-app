@@ -37,3 +37,19 @@ Eso no verifica la cámara, la fototeca, Safari ni el empaquetado de iOS.
    pública de catálogo hasta verificar la eliminación de esos metadatos.
 
 [picker]: https://pub.dev/packages/image_picker
+
+## Ubicación del mapa
+
+Abre el mapa sin pulsar **Centrarme**: no debe pedir ubicación. Pulsa el botón,
+deniega primero el permiso y comprueba que puedes seguir moviendo el mapa.
+Después concede el permiso de uso y comprueba que centra la ubicación, incluso
+si eliges una ubicación aproximada. La app pide una posición puntual, no hace
+seguimiento en segundo plano ni envía la posición al backend para centrar el
+mapa. Las teselas externas representan la zona visible del mapa.
+
+Se probó en Chrome con ubicación simulada y las teselas externas bloqueadas:
+cero solicitudes de ubicación al abrir, una denegada y otra permitida al
+pulsar. En iOS solo se declara `NSLocationWhenInUseUsageDescription`. Queda por
+comprobar el binario en Xcode y en el iPhone físico; el `Package.swift` de
+`geolocator_apple` 2.3.14 fijado en este proyecto no aplica el flag de permiso
+siempre de Swift Package Manager descrito en la documentación actual del plugin.
