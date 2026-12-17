@@ -63,6 +63,20 @@ test('OCR separates payment lines and reports ambiguity without rewriting amount
 });
 
 
+test('Tesseract recognizes products but does not turn printed settlement lines into prices', {
+  skip: process.env.RECEIPT_OCR_SMOKE !== '1' && 'Configura RECEIPT_OCR_SMOKE=1 para probar el motor',
+  timeout: 15000,
+}, async () => {
+  const { recognizeReceipt } = require('../src/services/ocrWorkerClient');
+  const text = await recognizeReceipt(path.join(__dirname, 'ticket-settlement-synthetic.png'));
+  const { lineas, revision } = analizarLineas(text);
+  assert.deepEqual(lineas, [
+    { texto: 'CAFÉ MOLIDO', precio: 1.29 },
+    { texto: 'CAFÉ MÓVIL', precio: 0.95 },
+  ]);
+  assert.equal(revision.omitidas.filter((line) => line.motivo === 'pago_impuesto_o_cabecera').length, 4);
+});
+
 test('OCR does not suggest bare settlement amounts as product prices', () => {
   const { lineas, revision } = analizarLineas([
     'CAFÉ MOLIDO 1,29', 'PAGO MÓVIL: 1,29 EUR', 'ENTREGADO 5,00',
