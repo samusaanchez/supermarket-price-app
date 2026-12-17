@@ -171,8 +171,10 @@ direcciones revisadas: no se añadieron sucursales de esa cadena a esta tanda.
 Con las tres nuevas y las tres anteriores se repitió la simulación del
 importador en una base PostgreSQL desechable. Las seis podrían entrar como
 inactivas según esa base de prueba. La base quedó con sus cinco tiendas de
-demostración y cero referencias nuevas. No fue una importación real ni una
-comprobación contra una base de producción.
+demostración y cero referencias nuevas. Tampoco cambió el resultado al cruzar
+las 13 observaciones de Open Prices con las seis sucursales revisadas: ninguna
+quedó como candidata. No fue una importación real ni una comprobación contra
+una base de producción.
 
 [aldi-ricardos]: https://www.aldi.es/encuentra-tu-supermercado/madrid/calle-del-general-ricardos-55/4146048.html
 [alcampo-sierra]: https://www.compraonline.alcampo.es/content/sup_882_16823421964072265143
