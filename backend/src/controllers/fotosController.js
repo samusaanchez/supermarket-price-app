@@ -1,6 +1,10 @@
 const pool = require('../db/pool');
 const fs = require('fs');
 const path = require('path');
+const { randomUUID } = require('node:crypto');
+const { UPLOAD_DIR } = require('../middleware/upload');
+const { CatalogImageError, sanitizeCatalogImage } = require('../services/catalogImage');
+const PRODUCT_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
 // Umbrales de validación por comunidad (Fase C).
 const VOTOS_PARA_VERIFICAR = 3;
@@ -14,13 +18,18 @@ async function crear(req, res) {
     });
   }
 
-  const productoId = req.body.producto_id;
+  const productoId = req.body?.producto_id;
   if (!productoId) {
     return res.status(400).json({
       error: { code: 'PRODUCTO_REQUERIDO', message: 'Falta producto_id' },
     });
   }
 
+  if (typeof productoId !== 'string' || productoId.length !== 36 || !PRODUCT_ID.test(productoId)) {
+    return res.status(400).json({ error: { code: 'ID_INVALIDO', message: 'El id del producto no es válido.' } });
+  }
+
+  let saved;
   try {
     // El producto debe existir.
     const prod = await pool.query('SELECT id FROM productos WHERE id = $1', [productoId]);
@@ -30,16 +39,30 @@ async function crear(req, res) {
       });
     }
 
-    const url = `/uploads/${req.file.filename}`;
+    if (res.destroyed) return;
+    const clean = await sanitizeCatalogImage(req.file.buffer, req.file.mimetype);
+    if (res.destroyed) return;
+    const filename = `${randomUUID()}.jpg`;
+    const destination = path.join(UPLOAD_DIR, filename);
+    const file = await fs.promises.open(destination, 'wx', 0o600);
+    saved = destination;
+    try { await file.writeFile(clean); } finally { await file.close(); }
+    const url = `/uploads/${filename}`;
     const { rows } = await pool.query(
       `INSERT INTO fotos (producto_id, usuario_id, url, estado)
        VALUES ($1, $2, $3, 'pendiente')
        RETURNING id, producto_id, url, estado, votos_positivos, votos_negativos, created_at`,
       [productoId, req.userId, url]
     );
+    saved = undefined;
     return res.status(201).json({ foto: rows[0] });
   } catch (err) {
-    console.error('Error subiendo foto:', err);
+    if (saved) await fs.promises.unlink(saved).catch(() => {});
+    if (err instanceof CatalogImageError) {
+      if (err.status === 503) res.set('Retry-After', '3');
+      return res.status(err.status).json({ error: { code: err.code, message: err.message } });
+    }
+    console.error('Error subiendo foto:', err.code || err.name);
     return res.status(500).json({
       error: { code: 'ERROR_INTERNO', message: 'Algo falló' },
     });
