@@ -1,14 +1,16 @@
 const { execFile } = require('node:child_process');
 const path = require('node:path');
 const { promisify } = require('node:util');
+const { resolveOcrLanguage } = require('./ocrLanguage');
 
 const exec = promisify(execFile);
 const WORKER_PATH = path.join(__dirname, 'ocrWorker.js');
 const OCR_TIMEOUT_MS = 60_000;
 
 async function recognizeReceipt(filePath, timeoutMs = OCR_TIMEOUT_MS) {
+  const langPath = await resolveOcrLanguage();
   try {
-    const { stdout } = await exec(process.execPath, ['--max-old-space-size=256', WORKER_PATH, filePath], {
+    const { stdout } = await exec(process.execPath, ['--max-old-space-size=256', WORKER_PATH, filePath, langPath], {
       timeout: timeoutMs,
       killSignal: 'SIGKILL',
       maxBuffer: 256 * 1024,
