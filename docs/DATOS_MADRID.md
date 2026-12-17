@@ -262,8 +262,27 @@ clasifican como bajas. Este contraste no cambia direcciones ni acredita
 aperturas, precios, stock o la vigencia de toda la cadena. No se importó
 ningún registro ni se publicó el listado del localizador.
 
+Al revisar por separado los campos de edificio y acceso (véase la
+[descripción del censo][bm-esquema-censo]), ambos cortes coinciden:
+
+- **Pico Balaitús**: el censo registra edificio 41 y acceso por Pico de la
+  Pinareja 2. El [callejero vigente][bm-portales] registra 41, 43, 45 y 47
+  como portales distintos en Pico Balaitús. BM publica 41–47 sin señalar
+  ese acceso alternativo. Que el 41 esté en el intervalo no lo confirma
+  como entrada de la tienda.
+- **Caleruega**: el censo registra el 92 tanto para edificio como para acceso.
+  El callejero da identificadores de dirección distintos al 90 y al 92;
+  la ficha de BM publica 90. El número se mantiene pendiente, no se cambia
+  por proximidad.
+
+Se contrastaron las fichas comerciales y el callejero el 17/12/2026. Ningún
+cruce identifica por sí solo la entrada que usa la clientela ni prueba que
+ambas fuentes describan el mismo local físico. Las dos filas siguen sin alta.
+
 [bm-localizador]: https://www.bmsupermercados.es/tiendas.htm
 [bm-zorita]: https://www.bmsupermercados.es/tienda-14249.htm
 [bm-pico]: https://www.bmsupermercados.es/tienda-14268.htm
 [bm-boam]: https://sede.madrid.es/portal/site/tramites/menuitem.b4c91589e7f6a5d829da39e5a8a409a0/?numPagina=1&target=texto&vgnextchannel=741d814231ede410VgnVCM1000000b205a0aRCRD&vgnextfmt=default&vgnextoid=df3f0a21867db510VgnVCM1000001d4a900aRCRD
 [bm-viario]: https://datos.madrid.es/id/dataset/213605-0-callejero-oficial-madrid/resource/213605-2-callejero-oficial-madrid-csv/download/vialesevolucionhistorica_20261122.csv
+[bm-portales]: https://datos.madrid.es/dataset/213605-0-callejero-oficial-madrid/resource/213605-4-callejero-oficial-madrid-csv/download/213605-4-callejero-oficial-madrid-csv.csv
+[bm-esquema-censo]: https://datos.madrid.es/en/dataset/200085-0-censo-locales/resource/200085-9-censo-locales/download/200085-9-censo-locales.pdf
