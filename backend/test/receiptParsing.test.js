@@ -89,6 +89,43 @@ test('Tesseract recognizes products but does not turn printed settlement lines i
   assert.equal(revision.omitidas.filter((line) => line.motivo === 'pago_impuesto_o_cabecera').length, 4);
 });
 
+test('OCR keeps paid, tendered and change labels out of products across layouts', () => {
+  const { lineas, revision } = analizarLineas([
+    'AVENA TOSTADA 2,35', 'PAGO EN METALICO: 2,35', 'RECIBIDO EN METÁLICO 10,00',
+    'METÁLICO RECIBIDO: 10,00 EUR', 'VUELTO ENTREGADO 7,65',
+    'VUELTO DE CACAO 1,40', 'ESTUCHE METALICO 3,45', 'PAGO MÓVIL SABOR MENTA 1,30',
+  ].join('\n'));
+  assert.deepEqual(lineas, [
+    { texto: 'AVENA TOSTADA', precio: 2.35 },
+    { texto: 'VUELTO DE CACAO', precio: 1.40 },
+    { texto: 'ESTUCHE METALICO', precio: 3.45 },
+    { texto: 'PAGO MÓVIL SABOR MENTA', precio: 1.30 },
+  ]);
+  assert.deepEqual(revision.omitidas, [2, 3, 4, 5].map((linea) => ({ linea, motivo: 'pago_impuesto_o_cabecera' })));
+});
+
+test('OCR accepts decorated standalone merchant labels without guessing from prose', () => {
+  assert.equal(parsearCabecera('* * LIDL SUPERMERCADOS * *').cadena, 'Lidl');
+  assert.equal(parsearCabecera('Z ** - CARREFOUR MARKET - ***').cadena, 'Carrefour');
+  assert.equal(parsearCabecera('** DIA GO **\n** CARREFOUR MARKET **').cadena, null);
+  assert.equal(parsearCabecera('** PROMOCION CARREFOUR MARKET **').cadena, null);
+  assert.equal(parsearCabecera('Z CARREFOUR MARKET').cadena, null);
+});
+
+test('OCR only accepts a dotted date when explicitly labelled with a full year', () => {
+  const now = new Date('2026-08-20T11:00:00Z');
+  const date = (value) => parsearCabecera(value, now).fecha;
+  assert.equal(date('TIENDA FICTICIA\nFECHA DE COMPRA: 3.08.2026 10:15'), '2026-08-03');
+  assert.equal(date('TIENDA FICTICIA\n3.08.2026'), null);
+  assert.equal(date('FECHA: 3.08.26'), null);
+  assert.equal(date('FECHA:3.08.26\n4/08/2026'), null);
+  assert.equal(date('FECHA:3.08.2026'), '2026-08-03');
+  assert.equal(date('FECHA: 31.02.2026'), null);
+  assert.equal(date('FECHA: 21.08.2026'), null);
+  assert.equal(date('FECHA: 3.08.2026\n4/08/2026'), null);
+  assert.equal(date('CUPON VALIDO HASTA FECHA: 3.08.2026'), null);
+});
+
 test('OCR does not suggest bare settlement amounts as product prices', () => {
   const { lineas, revision } = analizarLineas([
     'CAFÉ MOLIDO 1,29', 'PAGO MÓVIL: 1,29 EUR', 'ENTREGADO 5,00',
