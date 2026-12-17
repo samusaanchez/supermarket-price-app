@@ -130,7 +130,7 @@ async function list(req, res) {
     );
     return res.json({ tickets: rows.map(publicTicket) });
   } catch (err) {
-    console.error('Error listando tickets:', err);
+    console.error('Error listando tickets:', err.code || err.name);
     return res.status(500).json({
       error: { code: 'ERROR_INTERNO', message: 'Algo falló' },
     });
@@ -174,7 +174,7 @@ async function getById(req, res) {
       ticket: { ...publicTicket(ticketResult.rows[0]), items: itemsResult.rows },
     });
   } catch (err) {
-    console.error('Error obteniendo ticket:', err);
+    console.error('Error obteniendo ticket:', err.code || err.name);
     return res.status(500).json({
       error: { code: 'ERROR_INTERNO', message: 'Algo falló' },
     });
