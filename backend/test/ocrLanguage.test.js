@@ -1,0 +1,24 @@
+const assert = require('node:assert/strict');
+const os = require('node:os');
+const path = require('node:path');
+const { mkdtemp, rm, writeFile } = require('node:fs/promises');
+const { test } = require('node:test');
+const { resolveOcrLanguage } = require('../src/services/ocrLanguage');
+const { recognizeReceipt } = require('../src/services/ocrWorkerClient');
+
+test('OCR language resolution uses the repository model, not the current directory', async () => {
+  assert.equal(await resolveOcrLanguage({}), path.join(__dirname, '..'));
+  await assert.rejects(resolveOcrLanguage({ OCR_LANG_DIR: 'relative/path' }), { code: 'OCR_IDIOMA_NO_DISPONIBLE' });
+  await assert.rejects(resolveOcrLanguage({ OCR_LANG_DIR: 'https://example.invalid/data' }), { code: 'OCR_IDIOMA_NO_DISPONIBLE' });
+});
+
+test('the explicit OCR model path fails closed when missing, then uses the file if mounted', async (t) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'ocr-language-test-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const previous = process.env.OCR_LANG_DIR;
+  process.env.OCR_LANG_DIR = directory;
+  t.after(() => { if (previous == null) delete process.env.OCR_LANG_DIR; else process.env.OCR_LANG_DIR = previous; });
+  await assert.rejects(recognizeReceipt(path.join(__dirname, 'ticket-synthetic.png')), { code: 'OCR_IDIOMA_NO_DISPONIBLE' });
+  await writeFile(path.join(directory, 'spa.traineddata'), 'synthetic file for path-validation only');
+  assert.equal(await resolveOcrLanguage(), directory);
+});

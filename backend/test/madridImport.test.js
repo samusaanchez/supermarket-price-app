@@ -25,6 +25,19 @@ test('duplicate municipal identifiers fail preflight without an SQL write', asyn
   await assert.rejects(importStores(client, input(candidateA), [proof('9101'), proof('9101')]), /id_local único/);
 });
 
+test('census preflight distinguishes a leap day, an impossible day and conflicting snapshot dates', async () => {
+  const source = input(candidate('9102', 40.415, -3.7));
+  const reviews = [proof('9102')];
+  const noWrite = { query: () => { throw new Error('SQL should not run'); } };
+  await assert.rejects(importStores(noWrite, { ...source, fechas_carga: ['29/02/2025'] }, reviews), /Fecha censal no válida/);
+  await assert.rejects(importStores(noWrite, { ...source, fechas_carga: ['01/03/2024', '02/03/2024'] }, reviews), /fecha única/);
+  let began = false;
+  const reads = { query: async (sql) => { if (sql === 'BEGIN READ ONLY') began = true; return { rows: [] }; } };
+  const report = await importStores(reads, { ...source, fechas_carga: ['29/02/2024'] }, reviews);
+  assert.equal(began, true);
+  assert.equal(report.decisions[0].estado, 'se_insertaria_inactivo');
+});
+
 test('Madrid pilot is read-only by default, idempotent, and preserves existing stores', {
   skip: !DB && 'Configura MADRID_IMPORT_TEST_DB con un PostgreSQL de pruebas',
 }, async (t) => {

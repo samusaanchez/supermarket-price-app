@@ -33,9 +33,8 @@ test('real HTTP cycle: upload a synthetic receipt, review it and publish a branc
   timeout: 35_000,
 }, async (t) => {
   const url = testConnection(DB);
-  await readFile(path.resolve('spa.traineddata')).catch(() => {
-    throw new Error('Ejecuta desde backend, con spa.traineddata ya preparado para no descargarlo durante esta prueba.');
-  });
+  const { resolveOcrLanguage } = require('../src/services/ocrLanguage');
+  await resolveOcrLanguage();
   const conn = new Client({ connectionString: url.href, connectionTimeoutMillis: 2000 });
   await conn.connect();
   t.after(() => conn.end());
@@ -94,6 +93,16 @@ test('real HTTP cycle: upload a synthetic receipt, review it and publish a branc
   assert.equal((await request(`/tickets/${ticket.id}/foto`)).status, 401);
   assert.equal((await request(`/tickets/${ticket.id}/foto`, { bearer })).status, 200);
 
+  const configuredModel = process.env.OCR_LANG_DIR;
+  process.env.OCR_LANG_DIR = 'test-invalid-relative-model-path';
+  try {
+    const unavailable = await request(`/tickets/${ticket.id}/ocr`, { method: 'POST', bearer });
+    assert.equal(unavailable.status, 503);
+    assert.equal((await unavailable.json()).error.code, 'OCR_IDIOMA_NO_DISPONIBLE');
+  } finally {
+    if (configuredModel == null) delete process.env.OCR_LANG_DIR;
+    else process.env.OCR_LANG_DIR = configuredModel;
+  }
   const ocr = await request(`/tickets/${ticket.id}/ocr`, { method: 'POST', bearer });
   assert.equal(ocr.status, 200);
   const { lineas } = await ocr.json();

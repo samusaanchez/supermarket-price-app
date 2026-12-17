@@ -31,9 +31,9 @@ test('OCR: Tesseract lee un ticket sintético en español', {
   skip: process.env.RECEIPT_OCR_SMOKE !== '1' && 'Configura RECEIPT_OCR_SMOKE=1 para probar el motor',
   timeout: 15000,
 }, async () => {
-  const { recognize } = require('tesseract.js');
-  const { data } = await recognize(path.join(__dirname, 'ticket-synthetic.png'), 'spa', { cacheMethod: 'none' });
-  assert.deepEqual(parsearLineas(data.text), [
+  const { recognizeReceipt } = require('../src/services/ocrWorkerClient');
+  const text = await recognizeReceipt(path.join(__dirname, 'ticket-synthetic.png'));
+  assert.deepEqual(parsearLineas(text), [
     { texto: 'LECHE ENTERA', precio: 1.29 },
     { texto: 'ARROZ REDONDO', precio: 2.15 },
   ]);
