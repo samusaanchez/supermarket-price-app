@@ -1,6 +1,6 @@
 const NON_PRODUCT = /\b(TOTAL|SUBTOTAL|IVA|BASE IMPONIBLE|CUOTA|TARJETA|BANCARIA|FACTURA|SIMPLIFICADA|TELEFONO|VISA|DEBIT|MASTERCARD|IMPORTE|CAMBIO|ENTREGA|EFECTIVO|CONTACTLESS|VERIFICAD|AUT|ARC|ATC)\b/i;
 const DISCOUNT = /^(?:DESCUENTO|DTO\.?|CUPON|AHORRO|PROMOCION)\b/i;
-const TERMINAL_PRICE = /\s([+-]?\d{1,4}[.,]\d{2})\s*(?:€|EUR)?$/i;
+const TERMINAL_PRICE = /\s([+\-−]?\s*\d{1,4}[.,]\d{2})\s*(?:€|EUR)?$/i;
 const QUANTITY = /^\d+[.)]?\s+(?:[x×]\s+)?(?=[\p{L}])/u;
 const UNIT_ONLY = /^\d+(?:[.,]\d+)?\s*(?:kg|g|l|ml|ud(?:s)?)\s*[x×@]/i;
 const CHAINS = [
@@ -19,7 +19,7 @@ function parsearLineas(textoCrudo) {
     if (NON_PRODUCT.test(normalize(line)) || /^\d+\s*%/.test(line) || UNIT_ONLY.test(line)) continue;
     const found = TERMINAL_PRICE.exec(line);
     if (!found) continue;
-    const precio = Number(found[1].replace(',', '.'));
+    const precio = Number(found[1].replace(/\s+/g, '').replace('−', '-').replace(',', '.'));
     if (!(precio > 0)) continue;
     const texto = line.slice(0, found.index).replace(QUANTITY, '').trim();
     if (!/\p{L}{2}/u.test(texto) || DISCOUNT.test(normalize(texto))) continue;
