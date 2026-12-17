@@ -6,6 +6,7 @@ const { PRIVATE_PREFIX, locateReceiptPhoto, publicTicket } = require('../service
 
 const { parsearLineas, parsearCabecera } = require('../services/receiptParsing');
 const { BUSY, createOcrGate } = require('../services/ocrCapacity');
+const { UUID, confirmationInput, ReceiptInputError } = require('../services/receiptConfirmation');
 
 const recognizeOneReceipt = createOcrGate();
 
@@ -223,25 +224,21 @@ async function emparejar(req, res) {
 // Recibe la lista de líneas ya revisadas y escribe los precios en una transacción.
 async function confirmar(req, res) {
   const ticketId = req.params.id;
-  const { supermercado_id, fecha_compra, total_ticket, items } = req.body;
-
-  // ----- Validaciones de entrada -----
-  if (!Number.isInteger(supermercado_id)) {
-    return res.status(400).json({
-      error: {
-        code: 'SUPERMERCADO_REQUERIDO',
-        message: 'Los precios son por sucursal: falta supermercado_id (entero)',
-      },
-    });
+  if (!UUID.test(ticketId)) {
+    return res.status(404).json({ error: { code: 'NO_ENCONTRADO', message: 'Ticket no encontrado' } });
   }
-  if (!Array.isArray(items) || items.length === 0) {
-    return res.status(400).json({
-      error: { code: 'ITEMS_REQUERIDOS', message: 'Debes enviar al menos una línea' },
-    });
-  }
-
-  const client = await pool.connect();
+  let input;
   try {
+    input = confirmationInput(req.body);
+  } catch (err) {
+    if (!(err instanceof ReceiptInputError)) throw err;
+    return res.status(400).json({ error: { code: err.code, message: err.message } });
+  }
+  const { supermercado_id, fecha_compra, total_ticket, items } = input;
+
+  let client;
+  try {
+    client = await pool.connect();
     await client.query('BEGIN');
 
     // 1. El ticket es del usuario y no está ya confirmado. FOR UPDATE lo bloquea
@@ -265,13 +262,20 @@ async function confirmar(req, res) {
       });
     }
 
-    // 2. El supermercado existe.
-    const s = await client.query('SELECT id FROM supermercados WHERE id = $1', [supermercado_id]);
+    // 2. Solo una sucursal activa puede recibir precios. FOR SHARE keeps this check stable until commit.
+    const s = await client.query('SELECT id FROM supermercados WHERE id = $1 AND activo IS TRUE FOR SHARE', [supermercado_id]);
     if (s.rows.length === 0) {
       await client.query('ROLLBACK');
       return res.status(400).json({
-        error: { code: 'SUPERMERCADO_NO_EXISTE', message: 'Ese supermercado no existe' },
+        error: { code: 'SUPERMERCADO_NO_EXISTE', message: 'Esa sucursal no existe o todavía no está activa' },
       });
+    }
+
+    const productIds = [...new Set(items.map((item) => item.producto_id))];
+    const products = await client.query('SELECT id FROM productos WHERE id = ANY($1::uuid[]) FOR KEY SHARE', [productIds]);
+    if (products.rows.length !== productIds.length) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: { code: 'PRODUCTO_INVALIDO', message: 'Algún producto ya no está en el catálogo.' } });
     }
 
     // 3. Confianza del usuario, congelada en este momento (regla 3).
@@ -281,19 +285,7 @@ async function confirmar(req, res) {
     // 4. Una línea a la vez: upsert en precios + copia en histórico + registro.
     let preciosActualizados = 0;
     for (const item of items) {
-      // Sin producto no hay precio: línea descartada o sin emparejar.
-      if (!item.producto_id) continue;
-
-      const precio = Number(item.precio);
-      if (!(precio > 0)) {
-        await client.query('ROLLBACK');
-        return res.status(400).json({
-          error: {
-            code: 'PRECIO_INVALIDO',
-            message: `Precio inválido en la línea del producto ${item.producto_id}`,
-          },
-        });
-      }
+      const { precio } = item;
 
       // Upsert: si ya existe precio para (producto, sucursal) lo sobrescribe.
       await client.query(
@@ -357,13 +349,13 @@ async function confirmar(req, res) {
       precios_actualizados: preciosActualizados,
     });
   } catch (err) {
-    await client.query('ROLLBACK');
-    console.error('Error confirmando ticket:', err);
+    if (client) await client.query('ROLLBACK').catch(() => {});
+    console.error('Error confirmando ticket:', err.code || err.name);
     return res.status(500).json({
       error: { code: 'ERROR_INTERNO', message: 'Algo falló' },
     });
   } finally {
-    client.release();
+    client?.release();
   }
 }
 
