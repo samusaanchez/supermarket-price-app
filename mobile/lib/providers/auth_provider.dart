@@ -10,18 +10,38 @@ class AuthProvider extends ChangeNotifier {
   Map<String, dynamic>? _user;
   String? _lastError;
 
-  AuthProvider(this._authService);
+  AuthProvider(this._authService) {
+    _authService.onSessionExpired = _clearSessionState;
+  }
+
+  @override
+  void dispose() {
+    _authService.onSessionExpired = null;
+    super.dispose();
+  }
+
+  void _clearSessionState() {
+    _user = null;
+    _status = AuthStatus.unauthenticated;
+    notifyListeners();
+  }
 
   AuthStatus get status => _status;
   Map<String, dynamic>? get user => _user;
   String? get lastError => _lastError;
 
   Future<void> bootstrap() async {
-    final user = await _authService.tryRestoreSession();
-    if (user != null) {
+    try {
+      final user = await _authService.tryRestoreSession();
+      if (_status != AuthStatus.unknown) return;
       _user = user;
-      _status = AuthStatus.authenticated;
-    } else {
+      _status = user == null
+          ? AuthStatus.unauthenticated
+          : AuthStatus.authenticated;
+    } catch (e) {
+      if (_status != AuthStatus.unknown) return;
+      // The API may be offline. Keep stored credentials and leave the splash screen.
+      _lastError = _humanError(e);
       _status = AuthStatus.unauthenticated;
     }
     notifyListeners();
@@ -74,17 +94,22 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<void> logout() async {
-    await _authService.logout();
-    _user = null;
-    _status = AuthStatus.unauthenticated;
-    notifyListeners();
+    final clearing = _authService.logout();
+    _clearSessionState();
+    await clearing;
   }
 
   String _humanError(Object e) {
     final msg = e.toString();
-    if (msg.contains('EMAIL_YA_REGISTRADO')) return 'Ese email ya está registrado';
-    if (msg.contains('CREDENCIALES_INVALIDAS')) return 'Email o contraseña incorrectos';
-    if (msg.contains('PASSWORD_CORTA')) return 'La contraseña debe tener al menos 8 caracteres';
+    if (msg.contains('EMAIL_YA_REGISTRADO')) {
+      return 'Ese email ya está registrado';
+    }
+    if (msg.contains('CREDENCIALES_INVALIDAS')) {
+      return 'Email o contraseña incorrectos';
+    }
+    if (msg.contains('PASSWORD_CORTA')) {
+      return 'La contraseña debe tener al menos 8 caracteres';
+    }
     if (msg.contains('DATOS_INVALIDOS')) return 'Faltan datos';
     return 'Ha ocurrido un error. Inténtalo de nuevo.';
   }
