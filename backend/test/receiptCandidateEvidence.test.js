@@ -62,6 +62,18 @@ function propose({ branchId, asOf, purchaseDate, purchaseDateConfirmed, code, si
   return { ordered: ordered.map(({ id }) => id), codeHint, needsConfirmation: true };
 }
 
+// Alternate presentation in the experiment only. A unique high text match
+// from today's matcher is a comparison signal, never confirmation. Both
+// candidates remain visible in a disagreement, with no strong code hint.
+function showDisagreement(text, shadow) {
+  const textLead = text.candidatos[0]?.id;
+  const evidenceLead = shadow.ordered[0];
+  if (text.clasificacion !== 'auto' || !textLead || !evidenceLead || textLead === evidenceLead ||
+      !shadow.ordered.includes(textLead)) return { ...shadow, conflict: null };
+  return { ...shadow, ordered: [textLead, ...shadow.ordered.filter((id) => id !== textLead)],
+    codeHint: null, conflict: { textLead, evidenceLead } };
+}
+
 // A snapshot comparison key, not a signed token. A real caller would bind it
 // to the account and recompute the same scope before saving in one transaction.
 function scopedRevision({ lineId, branchId, asOf, purchaseDate, purchaseDateConfirmed, code, size, candidates, observations = [], mappings = [],
@@ -231,13 +243,16 @@ test('compare current PostgreSQL text candidates with the shadow evidence matrix
     ['same chain is not same branch', base, { observations: [observation('b500', 'branch-b', '2026-08-14')] }, 'b500', 'a250'],
     ['ambiguous without evidence', base, {}, null, 'a250'],
     ['price similarity is not identity', base, { printedPrice: 2.75 }, null, 'a250'],
-    ['text already correct', toCandidates(tea), {}, 'tea', 'tea'],
+    ['text already correct', toCandidates(tea), {}, 'tea', 'tea', null, tea],
     ['frequent lookalike observed in branch', juiceCandidates, {
       size: '1 L', observations: [observation('juice-original', 'branch-a', '2026-08-14')],
-    }, 'juice-red', 'juice-original'],
+    }, 'juice-red', 'juice-original', null, juice],
     ['OCR code error matches an unrelated verified product', [...juiceCandidates, misleadingCodeCandidate], {
       size: '1 L', code: '00024', mappings: [mapping('milk-prado', '2026-08-14')],
-    }, 'juice-red', 'milk-prado', 'milk-prado'],
+    }, 'juice-red', 'milk-prado', 'milk-prado', juice],
+    ['verified code is right despite misleading text', [...juiceCandidates, misleadingCodeCandidate], {
+      size: '1 L', code: '00024', mappings: [mapping('milk-prado', '2026-08-14')],
+    }, 'milk-prado', 'milk-prado', 'milk-prado', juice],
     ['correct item absent from catalogue', base, { printedPrice: 2.75 }, 'not-in-catalogue', 'a250'],
   ];
   let labelled = 0;
@@ -245,10 +260,21 @@ test('compare current PostgreSQL text candidates with the shadow evidence matrix
   let notInCatalogue = 0;
   let before = 0;
   let after = 0;
-  for (const [name, candidates, signal, expected, top, expectedCodeHint] of scenarios) {
+  let withGuard = 0;
+  let conflicts = 0;
+  const guardOutcomes = { improved: 0, same: 0, worse: 0 };
+  for (const [name, candidates, signal, expected, top, expectedCodeHint, text = seeds] of scenarios) {
     const shadow = propose({ ...context, ...signal, candidates });
     assert.equal(shadow.ordered[0], top, name);
     assert.equal(shadow.needsConfirmation, true, name);
+    const guarded = showDisagreement(text, shadow);
+    assert.equal(guarded.needsConfirmation, true, name);
+    assert.equal(reviewedChoice({ proposal: guarded, lineId: 'line-1', revision: 'r1', currentRevision: 'r1' }), null, name);
+    if (guarded.conflict) {
+      conflicts++;
+      assert.deepEqual(guarded.ordered.slice(0, 2), [guarded.conflict.textLead, guarded.conflict.evidenceLead], name);
+      assert.equal(guarded.codeHint, null, name);
+    } else assert.deepEqual(guarded.ordered, shadow.ordered, name);
     assert.equal(shadow.codeHint, expectedCodeHint ?? (name === 'valid code outside text shortlist' ? 'd1000' : null), name);
     assert.equal(reviewedChoice({ proposal: shadow, lineId: 'line-1', revision: 'r1', currentRevision: 'r1' }), null, name);
     if (expected === 'not-in-catalogue') {
@@ -261,9 +287,14 @@ test('compare current PostgreSQL text candidates with the shadow evidence matrix
       const shadowCorrect = Number(shadow.ordered[0] === expected);
       before += plainCorrect;
       after += shadowCorrect;
+      const guardedCorrect = Number(guarded.ordered[0] === expected);
+      withGuard += guardedCorrect;
+      guardOutcomes[guardedCorrect > plainCorrect ? 'improved' : guardedCorrect < plainCorrect ? 'worse' : 'same']++;
       outcomes[shadowCorrect > plainCorrect ? 'improved' : shadowCorrect < plainCorrect ? 'worse' : 'same']++;
     }
   }
-  assert.deepEqual({ labelled, before, after, notInCatalogue }, { labelled: 7, before: 3, after: 4, notInCatalogue: 1 });
-  assert.deepEqual(outcomes, { improved: 3, same: 2, worse: 2 });
+  assert.deepEqual({ labelled, before, after, withGuard, conflicts, notInCatalogue },
+    { labelled: 8, before: 3, after: 5, withGuard: 6, conflicts: 3, notInCatalogue: 1 });
+  assert.deepEqual(outcomes, { improved: 4, same: 2, worse: 2 });
+  assert.deepEqual(guardOutcomes, { improved: 3, same: 5, worse: 0 });
 });
