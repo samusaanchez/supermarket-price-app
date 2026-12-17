@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
-const { unlink, writeFile, readdir } = require('node:fs/promises');
+const { unlink, writeFile, readdir, readFile } = require('node:fs/promises');
 const path = require('node:path');
 const { once } = require('node:events');
 const { test } = require('node:test');
@@ -90,4 +90,19 @@ test('las fotos de tickets son privadas y las de catálogo siguen visibles', {
   assert.deepEqual(Buffer.from(await response.arrayBuffer()), PNG);
   assert.equal((await fetch(root + created.foto_url, { headers: auth(OTHER) })).status, 404);
   assert.equal((await fetch(root + `/uploads/${filename}`)).status, 404);
+
+  if (process.env.RECEIPT_OCR_SMOKE === '1') {
+    const synthetic = await readFile(path.join(__dirname, 'ticket-synthetic.png'));
+    await writeFile(privateFile, synthetic);
+    const ocrUrl = `${root}/api/v1/tickets/${created.id}/ocr`;
+    assert.equal((await fetch(ocrUrl, { method: 'POST', headers: auth(OTHER) })).status, 404);
+    response = await fetch(ocrUrl, { method: 'POST', headers: auth(OWNER) });
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).lineas, [
+      { texto: 'LECHE ENTERA', precio: 1.29 },
+      { texto: 'ARROZ REDONDO', precio: 2.15 },
+    ]);
+    const { rows: [afterOcr] } = await client.query('SELECT estado FROM tickets WHERE id = $1', [created.id]);
+    assert.equal(afterOcr.estado, 'pendiente');
+  }
 });
