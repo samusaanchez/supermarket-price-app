@@ -64,6 +64,7 @@ class TicketsService {
       '/tickets/$ticketId/ocr',
       auth: true,
       timeout: ApiClient.ocrTimeout,
+      writesData: false,
     );
     return {
       'lineas': (res['lineas'] as List).cast<Map<String, dynamic>>(),
@@ -79,6 +80,7 @@ class TicketsService {
       '/tickets/emparejar',
       body: {'lineas': lineas},
       auth: true,
+      writesData: false,
     );
     return (res['resultados'] as List).cast<Map<String, dynamic>>();
   }

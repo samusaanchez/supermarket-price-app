@@ -149,12 +149,20 @@ class ApiClient {
     return (code: code, message: message);
   }
 
-  Map<String, dynamic> _handleResponse(http.Response res) {
+  Map<String, dynamic> _handleResponse(
+    http.Response res, {
+    required bool writesData,
+  }) {
     final body = _jsonResponse(res);
     if (res.statusCode >= 200 && res.statusCode < 300 && body != null) {
       return body;
     }
     final error = _serverError(body);
+    if (writesData &&
+        error == null &&
+        (res.statusCode < 300 || res.statusCode >= 500)) {
+      throw _unknownWriteResult(res.statusCode);
+    }
     throw ApiException(
       res.statusCode,
       error?.code ?? 'RESPUESTA_NO_VALIDA',
@@ -162,19 +170,28 @@ class ApiClient {
     );
   }
 
+  ApiException _unknownWriteResult([int status = 0]) => ApiException(
+    status,
+    'RESULTADO_DESCONOCIDO',
+    'No se pudo comprobar si se guardó. Revisa el estado antes de repetir.',
+  );
+
   Future<http.Response> _attempt(
     Future<http.Response> Function() request,
     Duration? timeout,
+    bool writesData,
   ) async {
     try {
       return await request().timeout(timeout ?? _requestTimeout);
     } on TimeoutException {
+      if (writesData) throw _unknownWriteResult();
       throw ApiException(
         0,
         'TIEMPO_AGOTADO',
         'No llegó respuesta a tiempo. Comprueba el estado antes de repetir.',
       );
     } on http.ClientException {
+      if (writesData) throw _unknownWriteResult();
       throw ApiException(0, 'ERROR_RED', 'No se pudo conectar con la API.');
     }
   }
@@ -183,10 +200,11 @@ class ApiClient {
     Future<http.Response> Function() request, {
     required bool auth,
     Duration? timeout,
+    bool writesData = false,
   }) async {
     final session = _session;
     final sentToken = _accessToken;
-    final res = await _attempt(request, timeout);
+    final res = await _attempt(request, timeout, writesData);
     if (!auth) return res;
     _checkSession(session);
 
@@ -197,7 +215,7 @@ class ApiClient {
           : await renewAccessToken();
       _checkSession(session);
       if (newToken != null) {
-        final retry = await _attempt(request, timeout);
+        final retry = await _attempt(request, timeout, writesData);
         _checkSession(session);
         return retry;
       }
@@ -209,8 +227,15 @@ class ApiClient {
     Future<http.Response> Function() request, {
     bool auth = false,
     Duration? timeout,
+    bool writesData = false,
   }) async => _handleResponse(
-    await _sendWithRetry(request, auth: auth, timeout: timeout),
+    await _sendWithRetry(
+      request,
+      auth: auth,
+      timeout: timeout,
+      writesData: writesData,
+    ),
+    writesData: writesData,
   );
 
   // Build the URL from the ID instead of forwarding the token to a stored URL.
@@ -236,6 +261,7 @@ class ApiClient {
     Map<String, dynamic>? body,
     bool auth = false,
     Duration? timeout,
+    bool writesData = true,
   }) async {
     return _requestWithRetry(
       () => _client.post(
@@ -245,6 +271,7 @@ class ApiClient {
       ),
       auth: auth,
       timeout: timeout,
+      writesData: writesData,
     );
   }
 
@@ -282,7 +309,12 @@ class ApiClient {
       return http.Response.fromStream(streamed);
     }
 
-    return _requestWithRetry(doRequest, auth: auth, timeout: uploadTimeout);
+    return _requestWithRetry(
+      doRequest,
+      auth: auth,
+      timeout: uploadTimeout,
+      writesData: true,
+    );
   }
 
   Future<Map<String, dynamic>> get(
@@ -311,6 +343,7 @@ class ApiClient {
         body: body == null ? null : jsonEncode(body),
       ),
       auth: auth,
+      writesData: true,
     );
   }
 
@@ -321,8 +354,9 @@ class ApiClient {
         headers: _headers(auth: auth),
       ),
       auth: auth,
+      writesData: true,
     );
     if (res.statusCode == 204) return;
-    _handleResponse(res);
+    _handleResponse(res, writesData: true);
   }
 }

@@ -53,6 +53,7 @@ class AuthService {
     final res = await _api.post(
       '/auth/login',
       body: {'email': email, 'password': password},
+      writesData: false,
     );
 
     final accessToken = res['accessToken'] as String;
@@ -110,6 +111,7 @@ class AuthService {
         '/auth/refresh',
         body: {'refreshToken': refreshToken},
         timeout: ApiClient.refreshTimeout,
+        writesData: false,
       );
       final accessToken = res['accessToken'] as String;
       await _writeInOrder(() async {
