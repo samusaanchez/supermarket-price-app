@@ -111,4 +111,20 @@ test('basket comparison ranks coverage before price and never substitutes anothe
   assert.equal(tie.supermercados[0].items[1].precio, null);
   assert.equal(tie.supermercados[1].items[0].precio, null);
 
+  // Branch 4 was hidden while inactive, even with its own prices. Reactivate
+  // it with only one observation, then prove it does not borrow the other price.
+  await client.query('DELETE FROM precios WHERE supermercado_id = 4 AND producto_id = $1', [productB]);
+  await client.query('UPDATE supermercados SET activo = TRUE WHERE id = 4');
+  response = await compare(listId);
+  assert.equal(response.status, 200);
+  const reopened = await response.json();
+  const revivedBranch = reopened.supermercados.find((branch) => branch.supermercado_id === 4);
+  assert.equal(revivedBranch.total, '0.02');
+  assert.equal(revivedBranch.productos_disponibles, 1);
+  assert.deepEqual(revivedBranch.items.map(({ producto_id, cantidad, precio, subtotal }) =>
+    [producto_id, cantidad, precio, subtotal]), [[productA, 2, '0.01', '0.02'], [productB, 3, null, null]]);
+  assert.deepEqual(reopened.supermercados.filter((branch) => branch.supermercado_id !== 4), tie.supermercados);
+  assert.equal((await client.query('SELECT count(*)::int AS n FROM precios WHERE supermercado_id = 4')).rows[0].n, 1);
+
+
 });
