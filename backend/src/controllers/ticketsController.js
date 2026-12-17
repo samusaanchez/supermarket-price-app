@@ -8,6 +8,7 @@ const { analizarLineas, parsearCabecera } = require('../services/receiptParsing'
 const { BUSY, createOcrGate } = require('../services/ocrCapacity');
 const { UUID, confirmationInput, ReceiptInputError } = require('../services/receiptConfirmation');
 const { matchingRows, matchRows, MAX_LINES } = require('../services/receiptMatching');
+const { validateImagePrefix } = require('../services/receiptImageType');
 
 const recognizeOneReceipt = createOcrGate();
 
@@ -73,6 +74,12 @@ async function create(req, res) {
   const fotoUrl = PRIVATE_PREFIX + req.file.filename;
 
   try {
+    if (!await validateImagePrefix(req.file.path, req.file.mimetype)) {
+      await unlink(req.file.path);
+      return res.status(415).json({
+        error: { code: 'FOTO_FORMATO_INVALIDO', message: 'El contenido no coincide con el formato de imagen indicado.' },
+      });
+    }
     const { rows } = await pool.query(
       `INSERT INTO tickets (usuario_id, foto_url, estado)
        VALUES ($1, $2, 'pendiente')
@@ -82,9 +89,9 @@ async function create(req, res) {
     return res.status(201).json({ ticket: publicTicket(rows[0]) });
   } catch (err) {
     await unlink(req.file.path).catch((cleanupError) => {
-      console.error('No se pudo limpiar la foto del ticket:', cleanupError.code);
+      if (cleanupError.code !== 'ENOENT') console.error('No se pudo limpiar la foto del ticket:', cleanupError.code);
     });
-    console.error('Error creando ticket:', err);
+    console.error('Error creando ticket:', err.code || err.name);
     return res.status(500).json({
       error: { code: 'ERROR_INTERNO', message: 'Algo falló' },
     });
