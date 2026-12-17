@@ -179,6 +179,19 @@ test('OCR only suggests an unambiguous header date and uses the Madrid day', () 
 });
 
 
+test('OCR excludes singular and plural return dates without hiding the purchase date', () => {
+  const now = new Date('2026-12-17T12:00:00Z');
+  const header = (...lines) => ['TIENDA FICTICIA', ...lines, 'AVENA LUNA 1,20'].join('\n');
+  const read = (...lines) => parsearCabecera(header(...lines), now).fecha;
+  for (const label of ['FECHA DE DEVOLUCIÓN:', 'DEVOLUCION', 'FECHA DE DEVOLUCIONES:']) {
+    const returnLine = `${label} 12/12/2026`;
+    assert.equal(read(returnLine), null, label);
+    assert.equal(read('FECHA DE COMPRA: 09/12/2026', returnLine), '2026-12-09', label);
+    assert.deepEqual(parsearLineas(header(returnLine)), [{ texto: 'AVENA LUNA', precio: 1.2 }]);
+  }
+});
+
+
 test('OCR vetoes a header date only on clear conflicting purchase-date evidence outside the header', () => {
   const now = new Date('2026-12-17T10:00:00Z');
   const products = Array.from({ length: 15 }, (_, i) => `ZUMO NUBE-${String.fromCharCode(65 + i)} 1,94`);
