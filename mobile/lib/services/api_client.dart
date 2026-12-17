@@ -17,6 +17,9 @@ class ApiException implements Exception {
 }
 
 class ApiClient {
+  ApiClient({http.Client? client}) : _client = client ?? http.Client();
+
+  final http.Client _client;
   // Host del backend según dónde corra la app:
   //  - Web (Chrome): localhost.
   //  - Emulador Android: 10.0.2.2 apunta al PC anfitrión.
@@ -60,10 +63,44 @@ class ApiClient {
   }
 
   String? _accessToken;
+  int _session = 0;
+  Future<String?>? _pendingRefresh;
   Future<String?> Function()? refreshAccessToken;
 
   void setAccessToken(String? token) {
     _accessToken = token;
+  }
+
+  // Advance when the user signs in or out, not when the same session refreshes.
+  void startSession() {
+    _session++;
+    _accessToken = null;
+    _pendingRefresh = null;
+  }
+
+  Future<String?> renewAccessToken() async {
+    final refresh = refreshAccessToken;
+    if (refresh == null) return null;
+    final pending = _pendingRefresh;
+    if (pending != null) return pending;
+    final session = _session;
+    final job = Future<String?>.sync(refresh).then((token) {
+      if (_session != session) return null;
+      if (token != null) setAccessToken(token);
+      return token;
+    });
+    _pendingRefresh = job;
+    try {
+      return await job;
+    } finally {
+      if (identical(_pendingRefresh, job)) _pendingRefresh = null;
+    }
+  }
+
+  void _checkSession(int session) {
+    if (_session != session) {
+      throw ApiException(401, 'SESION_CAMBIADA', 'La sesión ha cambiado');
+    }
   }
 
   Map<String, String> _headers({bool auth = false}) {
@@ -93,16 +130,23 @@ class ApiClient {
     Future<http.Response> Function() request, {
     required bool auth,
   }) async {
+    final session = _session;
+    final sentToken = _accessToken;
     final res = await request();
+    if (!auth) return res;
+    _checkSession(session);
 
-    if (res.statusCode == 401 && auth && refreshAccessToken != null) {
-      final newToken = await refreshAccessToken!();
+    if (res.statusCode == 401) {
+      final newToken = _accessToken != null && _accessToken != sentToken
+          ? _accessToken
+          : await renewAccessToken();
+      _checkSession(session);
       if (newToken != null) {
-        setAccessToken(newToken);
-        return request();
+        final retry = await request();
+        _checkSession(session);
+        return retry;
       }
     }
-
     return res;
   }
 
@@ -115,7 +159,7 @@ class ApiClient {
   Future<Uint8List> getTicketPhoto(String id) async {
     final uri = Uri.parse('$_baseUrl/tickets/${Uri.encodeComponent(id)}/foto');
     final response = await _sendWithRetry(
-      () => http.get(uri, headers: _headers(auth: true)),
+      () => _client.get(uri, headers: _headers(auth: true)),
       auth: true,
     );
     final type = response.headers['content-type'] ?? '';
@@ -135,7 +179,7 @@ class ApiClient {
     bool auth = false,
   }) async {
     return _requestWithRetry(
-      () => http.post(
+      () => _client.post(
         Uri.parse('$_baseUrl$path'),
         headers: _headers(auth: auth),
         body: body == null ? null : jsonEncode(body),
@@ -174,19 +218,11 @@ class ApiClient {
               : null,
         ),
       );
-      final streamed = await req.send();
+      final streamed = await _client.send(req);
       return http.Response.fromStream(streamed);
     }
 
-    final res = await doRequest();
-    if (res.statusCode == 401 && auth && refreshAccessToken != null) {
-      final newToken = await refreshAccessToken!();
-      if (newToken != null) {
-        setAccessToken(newToken);
-        return _handleResponse(await doRequest());
-      }
-    }
-    return _handleResponse(res);
+    return _requestWithRetry(doRequest, auth: auth);
   }
 
   Future<Map<String, dynamic>> get(
@@ -198,7 +234,7 @@ class ApiClient {
       '$_baseUrl$path',
     ).replace(queryParameters: query?.map((k, v) => MapEntry(k, v.toString())));
     return _requestWithRetry(
-      () => http.get(uri, headers: _headers(auth: auth)),
+      () => _client.get(uri, headers: _headers(auth: auth)),
       auth: auth,
     );
   }
@@ -208,18 +244,23 @@ class ApiClient {
     Map<String, dynamic>? body,
     bool auth = false,
   }) async {
-    final res = await http.patch(
-      Uri.parse('$_baseUrl$path'),
-      headers: _headers(auth: auth),
-      body: body == null ? null : jsonEncode(body),
+    return _requestWithRetry(
+      () => _client.patch(
+        Uri.parse('$_baseUrl$path'),
+        headers: _headers(auth: auth),
+        body: body == null ? null : jsonEncode(body),
+      ),
+      auth: auth,
     );
-    return _handleResponse(res);
   }
 
   Future<void> delete(String path, {bool auth = false}) async {
-    final res = await http.delete(
-      Uri.parse('$_baseUrl$path'),
-      headers: _headers(auth: auth),
+    final res = await _sendWithRetry(
+      () => _client.delete(
+        Uri.parse('$_baseUrl$path'),
+        headers: _headers(auth: auth),
+      ),
+      auth: auth,
     );
     if (res.statusCode == 204) return;
     await _handleResponse(res);

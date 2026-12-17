@@ -4,23 +4,37 @@ import 'api_client.dart';
 class AuthService {
   final ApiClient _api;
   final FlutterSecureStorage _storage;
+  int _session = 0;
+  void Function()? onSessionExpired;
+  Future<void> _writes = Future.value();
 
   static const _kAccessToken = 'access_token';
   static const _kRefreshToken = 'refresh_token';
 
   AuthService(this._api, {FlutterSecureStorage? storage})
-      : _storage = storage ?? const FlutterSecureStorage();
+    : _storage = storage ?? const FlutterSecureStorage() {
+    _api.refreshAccessToken = _refresh;
+  }
+
+  Future<void> _writeInOrder(Future<void> Function() write) {
+    final job = _writes.then((_) => write());
+    _writes = job.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return job;
+  }
 
   Future<Map<String, dynamic>> register({
     required String email,
     required String password,
     String? nombre,
   }) async {
-    final res = await _api.post('/auth/register', body: {
-      'email': email,
-      'password': password,
-      if (nombre != null && nombre.isNotEmpty) 'nombre': nombre,
-    });
+    final res = await _api.post(
+      '/auth/register',
+      body: {
+        'email': email,
+        'password': password,
+        if (nombre != null && nombre.isNotEmpty) 'nombre': nombre,
+      },
+    );
     return res['user'] as Map<String, dynamic>;
   }
 
@@ -28,48 +42,47 @@ class AuthService {
     required String email,
     required String password,
   }) async {
-    final res = await _api.post('/auth/login', body: {
-      'email': email,
-      'password': password,
-    });
+    final session = _session;
+    final res = await _api.post(
+      '/auth/login',
+      body: {'email': email, 'password': password},
+    );
 
     final accessToken = res['accessToken'] as String;
     final refreshToken = res['refreshToken'] as String;
 
-    await _storage.write(key: _kAccessToken, value: accessToken);
-    await _storage.write(key: _kRefreshToken, value: refreshToken);
+    _checkSession(session);
+    final newSession = ++_session;
+    _api.startSession();
+    await _writeInOrder(() async {
+      if (_session != newSession) return;
+      await _storage.write(key: _kAccessToken, value: accessToken);
+      await _storage.write(key: _kRefreshToken, value: refreshToken);
+    });
+    _checkSession(newSession);
     _api.setAccessToken(accessToken);
 
     return res['user'] as Map<String, dynamic>;
   }
 
   Future<Map<String, dynamic>?> tryRestoreSession() async {
+    final session = _session;
     final accessToken = await _storage.read(key: _kAccessToken);
     final refreshToken = await _storage.read(key: _kRefreshToken);
-
-    if (accessToken == null && refreshToken == null) {
+    if (session != _session || (accessToken == null && refreshToken == null)) {
       return null;
     }
-
-    if (accessToken != null) {
-      _api.setAccessToken(accessToken);
-    }
-
-    if (accessToken == null && refreshToken != null) {
-      final newToken = await refreshAccessToken();
-      if (newToken == null) return null;
-    }
+    _api.setAccessToken(accessToken);
 
     try {
+      if (accessToken == null && await _api.renewAccessToken() == null) {
+        return null;
+      }
+      if (session != _session) return null;
       final res = await _api.get('/auth/me', auth: true);
       return res['user'] as Map<String, dynamic>;
     } on ApiException catch (e) {
-      if (e.statusCode == 401) {
-        final newToken = await refreshAccessToken();
-        if (newToken == null) return null;
-        final res = await _api.get('/auth/me', auth: true);
-        return res['user'] as Map<String, dynamic>;
-      }
+      if (e.statusCode == 401) return null;
       rethrow;
     }
   }
@@ -80,9 +93,10 @@ class AuthService {
     return res['user'] as Map<String, dynamic>;
   }
 
-  Future<String?> refreshAccessToken() async {
+  Future<String?> _refresh() async {
+    final session = _session;
     final refreshToken = await _storage.read(key: _kRefreshToken);
-    if (refreshToken == null) return null;
+    if (refreshToken == null || session != _session) return null;
 
     try {
       final res = await _api.post(
@@ -90,21 +104,37 @@ class AuthService {
         body: {'refreshToken': refreshToken},
       );
       final accessToken = res['accessToken'] as String;
-      await _storage.write(key: _kAccessToken, value: accessToken);
-      _api.setAccessToken(accessToken);
-      return accessToken;
+      await _writeInOrder(() async {
+        if (_session == session) {
+          await _storage.write(key: _kAccessToken, value: accessToken);
+        }
+      });
+      return _session == session ? accessToken : null;
     } on ApiException catch (e) {
       if (e.statusCode == 401) {
-        await logout();
+        if (_session == session) {
+          final clearing = logout();
+          onSessionExpired?.call();
+          await clearing;
+        }
         return null;
       }
       rethrow;
     }
   }
 
-  Future<void> logout() async {
-    await _storage.delete(key: _kAccessToken);
-    await _storage.delete(key: _kRefreshToken);
-    _api.setAccessToken(null);
+  void _checkSession(int session) {
+    if (_session != session) {
+      throw ApiException(401, 'SESION_CAMBIADA', 'La sesión ha cambiado');
+    }
+  }
+
+  Future<void> logout() {
+    _session++;
+    _api.startSession();
+    return _writeInOrder(() async {
+      await _storage.delete(key: _kAccessToken);
+      await _storage.delete(key: _kRefreshToken);
+    });
   }
 }
