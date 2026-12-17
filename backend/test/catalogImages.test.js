@@ -100,7 +100,7 @@ test('the catalog route publishes only the clean derived image', {
   const { foto } = await response.json();
   assert.match(foto.url, /^\/uploads\/[a-f0-9-]{36}\.jpg$/);
   const stored = path.join(UPLOAD_DIR, path.basename(foto.url));
-  t.after(() => unlink(stored));
+  t.after(() => unlink(stored).catch((error) => { if (error.code !== 'ENOENT') throw error; }));
   const publicPhoto = await fetch(root + foto.url);
   assert.equal(publicPhoto.status, 200);
   assert.equal(publicPhoto.headers.get('content-type'), 'image/jpeg');
@@ -113,7 +113,8 @@ test('the catalog route publishes only the clean derived image', {
   const signedOut = await fetch(listUrl);
   assert.equal(signedOut.status, 401);
   assert.equal(signedOut.headers.get('cache-control'), 'no-store');
-  for (const [viewer, ownsPhoto] of [[owner, true], [randomUUID(), false]]) {
+  const other = randomUUID();
+  for (const [viewer, ownsPhoto] of [[owner, true], [other, false]]) {
     const result = await fetch(listUrl, { headers: { Authorization: `Bearer ${signAccessToken(viewer)}` } });
     assert.equal(result.status, 200);
     assert.equal(result.headers.get('cache-control'), 'no-store');
@@ -123,4 +124,23 @@ test('the catalog route publishes only the clean derived image', {
     assert.equal(Object.hasOwn(view, 'usuario_id'), false);
     assert.doesNotMatch(JSON.stringify(view), new RegExp(owner));
   }
+
+  // An ordinary catalog contribution can only be removed by its owner.
+  const photoUrl = root + '/api/v1/fotos/' + foto.id;
+  const unrelated = await fetch(photoUrl, {
+    method: 'DELETE', headers: { Authorization: `Bearer ${signAccessToken(other)}` },
+  });
+  assert.equal(unrelated.status, 403);
+  assert.equal(unrelated.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await readFile(stored), served);
+  assert.equal((await client.query('SELECT id FROM fotos')).rowCount, 1);
+  const removed = await fetch(photoUrl, { method: 'DELETE', headers });
+  assert.equal(removed.status, 204);
+  assert.equal(removed.headers.get('cache-control'), 'no-store');
+  await assert.rejects(stat(stored), { code: 'ENOENT' });
+  assert.equal((await client.query('SELECT id FROM fotos')).rowCount, 0);
+  const refreshed = await fetch(listUrl, { headers });
+  assert.equal(refreshed.status, 200);
+  assert.deepEqual(await refreshed.json(), { fotos: [] });
+  assert.equal((await fetch(root + foto.url)).status, 404);
 });
