@@ -1,11 +1,22 @@
 const pool = require('../db/pool');
 
-async function list(req, res) {
-  const lat = parseFloat(req.query.lat);
-  const lng = parseFloat(req.query.lng);
-  const radioKm = parseFloat(req.query.radio) || 10;
+function decimalQuery(value, minimum, maximum) {
+  if (typeof value !== 'string' || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value)) return null;
+  const number = Number(value);
+  return Number.isFinite(number) && number >= minimum && number <= maximum ? number : null;
+}
 
-  const hasCoords = !isNaN(lat) && !isNaN(lng);
+async function list(req, res) {
+  res.set('Cache-Control', 'no-store');
+  const hasCoords = req.query.lat !== undefined || req.query.lng !== undefined;
+  const lat = decimalQuery(req.query.lat, -90, 90);
+  const lng = decimalQuery(req.query.lng, -180, 180);
+  const radioKm = req.query.radio === undefined ? 10 : decimalQuery(req.query.radio, 0, 100);
+  if (hasCoords && (lat === null || lng === null) || radioKm === null || (!hasCoords && req.query.radio !== undefined)) {
+    return res.status(400).json({ error: {
+      code: 'UBICACION_INVALIDA', message: 'Indica latitud y longitud válidas, con un radio opcional de 0 a 100 km.',
+    } });
+  }
 
   try {
     let sql;
@@ -17,16 +28,15 @@ async function list(req, res) {
         SELECT * FROM (
           SELECT
             id, nombre, cadena, lat, lng, direccion, horario,
-            6371 * acos(
-              cos(radians($1)) * cos(radians(lat)) *
-              cos(radians(lng) - radians($2)) +
-              sin(radians($1)) * sin(radians(lat))
-            ) AS distancia_km
+            2 * 6371 * asin(sqrt(least(1, greatest(0,
+              power(sin((radians(lat) - radians($1)) / 2), 2) +
+              cos(radians($1)) * cos(radians(lat)) * power(sin((radians(lng) - radians($2)) / 2), 2)
+            )))) AS distancia_km
           FROM supermercados
           WHERE activo = TRUE
         ) sub
         WHERE distancia_km <= $3
-        ORDER BY distancia_km ASC
+        ORDER BY distancia_km ASC, id ASC
       `;
       params = [lat, lng, radioKm];
     } else {
@@ -34,7 +44,7 @@ async function list(req, res) {
         SELECT id, nombre, cadena, lat, lng, direccion, horario
         FROM supermercados
         WHERE activo = TRUE
-        ORDER BY nombre ASC
+        ORDER BY nombre ASC, id ASC
       `;
       params = [];
     }
@@ -42,7 +52,7 @@ async function list(req, res) {
     const { rows } = await pool.query(sql, params);
     return res.json({ supermercados: rows });
   } catch (err) {
-    console.error('Error listando supermercados:', err);
+    console.error('Error listando supermercados:', err.code || err.name);
     return res.status(500).json({
       error: { code: 'ERROR_INTERNO', message: 'Algo falló' },
     });
