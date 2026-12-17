@@ -77,3 +77,17 @@ test('OCR only suggests an unambiguous header date and uses the Madrid day', () 
   const noHeaderDate = ['TIENDA FICTICIA', ...Array(10).fill('LINEA SIN FECHA'), '16/12/2026'];
   assert.equal(date(noHeaderDate.join('\n')), null);
 });
+
+
+test('OCR suggests a store only from a clear merchant and unambiguous street header', () => {
+  const extract = (text) => parsearCabecera(text);
+  assert.deepEqual(extract('AHORRAMÁS, S.A.\nC/ DEL EJEMPLO 16\n28000 MADRID'), {
+    cadena: 'Ahorramas', direccion: 'C/ DEL EJEMPLO 16, 28000 MADRID', fecha: null,
+  });
+  assert.equal(extract('BM SUPERMERCADOS\nCALLE EJEMPLO 7').cadena, 'BM Supermercados');
+  assert.equal(extract('BM\nCALLE EJEMPLO 7').cadena, null);
+  assert.equal(extract('OFERTAS DEL DIA\nCALLE EJEMPLO 7').cadena, null);
+  assert.equal(extract('CARREFOUR MARKET\nLIDL SUPERMERCADOS\nC/ EJEMPLO 7').cadena, null);
+  assert.equal(extract('MERCADONA S.A.\nCALLE EJEMPLO 7\nCALLE OFICINA 3').direccion, null);
+  assert.equal(extract('DIA\nCALLE EJEMPLO').direccion, null);
+});

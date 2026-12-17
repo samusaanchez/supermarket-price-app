@@ -68,4 +68,17 @@ test('basket comparison ranks coverage before price and never substitutes anothe
     [[1, 2, '20.00', 2], [2, 1, '0.50', 2], [3, 0, '0.00', 2]]);
   assert.deepEqual(partial.supermercados[1].items.map((i) => [i.precio, i.subtotal]), [['0.50', '0.50'], [null, null]]);
   assert.equal(partial.supermercados[1].items[1].fecha_actualizacion, null);
+
+  // A costs 2 × 1.50, B costs 3 × 1.00. Both have one known price.
+  await client.query('UPDATE lista_items SET cantidad = CASE WHEN producto_id = $1 THEN 2 ELSE 3 END', [productA]);
+  await client.query('DELETE FROM precios WHERE supermercado_id IN (1, 2)');
+  await client.query(`INSERT INTO precios VALUES ($1,1,1.50,'2026-12-12'), ($2,2,1.00,'2026-12-13')`, [productA, productB]);
+  response = await compare(listId);
+  assert.equal(response.status, 200);
+  const tie = await response.json();
+  assert.deepEqual(tie.supermercados.map((s) => [s.supermercado_id, s.productos_disponibles, s.total]),
+    [[1, 1, '3.00'], [2, 1, '3.00'], [3, 0, '0.00']]);
+  assert.equal(tie.supermercados[0].items[1].precio, null);
+  assert.equal(tie.supermercados[1].items[0].precio, null);
+
 });
