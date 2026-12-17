@@ -133,4 +133,23 @@ test('list item changes commit the owned item and list timestamp together', {
   const unrelated = await scoped.query('SELECT updated_at FROM listas_compra WHERE id = $1', [otherList]);
   assert.equal(unrelated.rows[0].updated_at.toISOString(), originalTimestamp);
 
+  await t.test('a late mutation for a removed line cannot modify the re-added product', async () => {
+    const addAgain = await submit(list, product, 3);
+    assert.equal(addAgain.status, 201);
+    const { item: replacement } = await addAgain.json();
+    assert.notEqual(replacement.id, target);
+    // Make an accidental timestamp update observable without sleeping.
+    await scoped.query('UPDATE listas_compra SET updated_at = $2 WHERE id = $1', [list, originalTimestamp]);
+    for (const method of ['PATCH', 'DELETE']) {
+      const stale = await change(method, list, target, 9);
+      assert.equal(stale.status, 404);
+      assert.equal(stale.headers.get('cache-control'), 'no-store');
+      assert.equal((await stale.json()).error.code, 'NO_ENCONTRADO');
+    }
+    assert.deepEqual((await scoped.query('SELECT id, cantidad FROM lista_items WHERE lista_id = $1', [list])).rows,
+      [{ id: replacement.id, cantidad: 3 }]);
+    const parent = await scoped.query('SELECT updated_at FROM listas_compra WHERE id = $1', [list]);
+    assert.equal(parent.rows[0].updated_at.toISOString(), originalTimestamp);
+  });
+
 });
