@@ -336,7 +336,7 @@ class _ProductCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final precio = producto['precio_actual'] as String?;
     final fecha = producto['fecha_precio'] as String?;
-    final fotoUrl = producto['foto_url'] as String?;
+    final fotoUrl = ApiClient.imageUrl(producto['foto_url'] as String?);
     final valoracionMedia = producto['valoracion_media'] as String?;
 
     return Card(
@@ -366,7 +366,7 @@ class _ProductCard extends StatelessWidget {
                         Theme.of(context).colorScheme.surfaceContainerHighest,
                     child: fotoUrl != null
                         ? Image.network(
-                            ApiClient.imageUrl(fotoUrl),
+                            fotoUrl,
                             fit: BoxFit.cover,
                             errorBuilder: (_, __, ___) => const Icon(
                                 Icons.shopping_basket_outlined,

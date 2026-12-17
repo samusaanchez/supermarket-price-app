@@ -284,9 +284,9 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       p['cantidad_unidad'],
     );
     // Mejor imagen para la cabecera: foto de comunidad si hay, si no la del producto.
-    final headerFoto = _fotos.isNotEmpty
-        ? _fotos.first['url'] as String?
-        : p['foto_url'] as String?;
+    final headerFoto = (_fotos.isNotEmpty
+        ? ApiClient.imageUrl(_fotos.first['url'] as String?)
+        : null) ?? ApiClient.imageUrl(p['foto_url'] as String?);
 
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -298,9 +298,9 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
               child: SizedBox(
                 width: 72,
                 height: 72,
-                child: (headerFoto != null && headerFoto.isNotEmpty)
+                child: headerFoto != null
                     ? Image.network(
-                        ApiClient.imageUrl(headerFoto),
+                        headerFoto,
                         fit: BoxFit.cover,
                         errorBuilder: (_, __, ___) => _placeholderIcono(),
                       )
@@ -615,6 +615,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   }
 
   Widget _fotoCard(Map<String, dynamic> f) {
+    final foto = ApiClient.imageUrl(f['url'] as String?);
     final estado = f['estado'] as String? ?? 'pendiente';
     final pos = f['votos_positivos'] ?? 0;
     final neg = f['votos_negativos'] ?? 0;
@@ -634,14 +635,19 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                 SizedBox(
                   height: 118,
                   width: double.infinity,
-                  child: Image.network(
-                    ApiClient.imageUrl(f['url'] as String?),
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => const ColoredBox(
-                      color: Color(0x11000000),
-                      child: Icon(Icons.broken_image),
-                    ),
-                  ),
+                  child: foto == null
+                      ? const ColoredBox(
+                          color: Color(0x11000000),
+                          child: Icon(Icons.broken_image),
+                        )
+                      : Image.network(
+                          foto,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => const ColoredBox(
+                            color: Color(0x11000000),
+                            child: Icon(Icons.broken_image),
+                          ),
+                        ),
                 ),
                 if (estado == 'verificada')
                   Positioned(
