@@ -275,3 +275,17 @@ test('Spanish Tesseract separates purchases and tender in a synthetic perspectiv
   ]);
   assert.equal(revision.omitidas.filter(({ motivo }) => motivo === 'pago_impuesto_o_cabecera').length, 4);
 });
+
+test('Spanish Tesseract keeps products while the parser withholds a split portal address', {
+  skip: process.env.RECEIPT_OCR_SMOKE !== '1' && 'Configura RECEIPT_OCR_SMOKE=1 para probar el motor',
+  timeout: 15000,
+}, async () => {
+  const { recognizeReceipt } = require('../src/services/ocrWorkerClient');
+  for (const [kind, direccion] of [
+    ['intact', 'CALLE ENSAYO FICTICIO 67 B, 28000 MADRID'], ['split', null],
+  ]) {
+    const text = await recognizeReceipt(path.join(__dirname, `ticket-portal-${kind}-synthetic.png`));
+    assert.deepEqual(parsearCabecera(text), { cadena: 'Dia', direccion, fecha: null }, kind);
+    assert.deepEqual(parsearLineas(text), [{ texto: 'LEGUMBRES COCIDAS', precio: 2.39 }], kind);
+  }
+});
