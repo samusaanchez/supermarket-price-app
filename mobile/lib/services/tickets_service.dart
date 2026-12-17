@@ -104,6 +104,11 @@ class TicketsService {
     if (f.endsWith('.png')) return 'image/png';
     if (f.endsWith('.webp')) return 'image/webp';
     if (f.endsWith('.heic')) return 'image/heic';
+    if (f.endsWith('.heif')) return 'image/heif';
+    if (f.endsWith('.gif')) return 'image/gif';
+    if (f.endsWith('.bmp')) return 'image/bmp';
+    if (f.endsWith('.tiff') || f.endsWith('.tif')) return 'image/tiff';
+    if (f.endsWith('.avif')) return 'image/avif';
     return 'image/jpeg';
   }
 }
