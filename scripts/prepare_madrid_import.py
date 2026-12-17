@@ -19,6 +19,19 @@ EXTENT_SOURCE = 'https://sigma.madrid.es/hosted/rest/services/GEOPORTAL/LOCALES/
 # not the municipal boundary or a substitute for reviewing an address.
 EXTENT = (405055, 4460726, 475732, 4501206)
 NEARBY_METERS = 50
+NOVEMBER_2026_SOURCE = ('https://datos.madrid.es/dataset/209548-0-censo-locales-historico/'
+                        'resource/209548-881-censo-locales-historico')
+NOVEMBER_2026_LOAD = '09/12/2026'
+
+
+def source_for_snapshot(summary, snapshot):
+    if snapshot == 'vigente':
+        return summary['fuente']
+    if snapshot != 'historico-2026-11':
+        raise ValueError('Recurso del histórico no verificado para este piloto.')
+    if summary['fechas_carga'] != [NOVEMBER_2026_LOAD] or summary['filas_sin_fecha_carga'] != 0:
+        raise ValueError('El histórico de noviembre de 2026 debe traer una sola fecha de carga, 09/12/2026.')
+    return NOVEMBER_2026_SOURCE
 
 
 def prepare(candidates, existing):
@@ -80,17 +93,20 @@ def main():
     parser.add_argument('csv', type=Path, help='CSV municipal de Actividades')
     parser.add_argument('--existing', type=Path, help='JSON local con [{id,cadena,lat,lng}]')
     parser.add_argument('--include-candidates', action='store_true')
+    parser.add_argument('--snapshot', choices=('vigente', 'historico-2026-11'), default='vigente',
+                        help='Identifica la procedencia; el histórico solo sirve para comparación')
     args = parser.parse_args()
     try:
         with args.csv.open(encoding='utf-8-sig', newline='') as stream:
             source, candidates = preview(stream)
+        source['fuente'] = source_for_snapshot(source, args.snapshot)
         existing = json.loads(args.existing.read_text(encoding='utf-8')) if args.existing else []
         if not isinstance(existing, list):
             raise ValueError('La exportación de tiendas existentes debe ser un array JSON')
         summary, rows = prepare(candidates, existing)
     except (OSError, KeyError, ValueError, TypeError, RuntimeError) as exc:
         parser.exit(1, f'No se completó la preparación: {exc}\n')
-    summary.update({k: source[k] for k in ('fuente', 'atribucion', 'licencia_datos', 'fechas_carga')})
+    summary.update({k: source[k] for k in ('fuente', 'atribucion', 'licencia_datos', 'fechas_carga', 'filas_sin_fecha_carga')})
     if args.include_candidates:
         summary['sucursales'] = rows
     print(json.dumps(summary, ensure_ascii=False, indent=2, allow_nan=False))
