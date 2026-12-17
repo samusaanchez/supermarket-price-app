@@ -66,6 +66,25 @@ node backend/scripts/compareMadridSnapshots.js anterior.json nueva.json
 
 [actividades-nov26]: https://datos.madrid.es/dataset/209548-0-censo-locales-historico/resource/209548-881-censo-locales-historico
 
+### Comprobar el contorno municipal
+
+En una comprobación de solo lectura el 17/12/2026, cruzamos los puntos UTM de
+cada carga con el [polígono oficial del término municipal][madrid-contorno],
+usando el [fichero SHP][madrid-contorno-shp] en `EPSG:25830`. El Geoportal
+fecha estos datos el 31/08/2026. Los **534 puntos** de cada carga quedaron
+estrictamente dentro: ninguno en el borde ni fuera. En cada carga hay un
+punto a menos de 50 m del borde (el más próximo, a 11,8 m). Esa distancia
+se refiere a la coordenada censal, no a la puerta del comercio.
+
+Es un control de estas dos muestras, no una validación automática del
+importador, una prueba de cobertura ni evidencia de que un local siga
+abierto. No se incorporó el polígono ni se actualizaron tiendas. Las copias
+locales se pueden contrastar en un SIG con ambas capas en `EPSG:25830` y
+clasificando por separado interior, borde y exterior.
+
+[madrid-contorno]: https://geoportal.madrid.es/IDEAM_WBGEOPORTAL/dataset.iam?id=63dc1627-762b-11e9-861d-ecb1d753f6e8
+[madrid-contorno-shp]: https://geoportal.madrid.es/fsdescargas/IDEAM_WBGEOPORTAL/LIMITES_ADMINISTRATIVOS/Termino_Municipal/Termino_Municipal.zip
+
 ## Registrar una revisión sin decidir altas
 
 Anota el `id_local`, la **fecha de revisión**, el resultado (`corroborado`,
