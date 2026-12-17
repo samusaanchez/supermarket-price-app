@@ -4,7 +4,10 @@ Borrador técnico. No cambia los precios ni la forma de mostrarlos.
 
 ## Lo que sabemos hoy
 
-- `tickets.fecha_compra` guarda la fecha que propone el OCR cuando puede leerla. El cliente no la muestra para confirmar o corregir antes de guardar.
+- `tickets.fecha_compra` guarda la fecha que propone el OCR cuando puede leerla. El cliente no la muestra para confirmar o corregir antes de guardar. El OCR
+  solo propone una fecha válida y no futura en la cabecera, si no hay otra
+  distinta y no es un rótulo de caducidad, pago o promoción. Que sea sugerida
+  no significa que esté verificada.
 - `precios.fecha_actualizacion` y `precios_historico.fecha` son fechas de aportación. No prueban que ese importe se viera en tienda ese día.
 - Las observaciones corresponden a una sucursal y a un producto, no a toda la cadena. Un precio guardado no acredita stock ni que siga vigente.
 
