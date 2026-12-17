@@ -16,6 +16,7 @@ const recognizeOneReceipt = createOcrGate();
 async function ocr(req, res) {
   res.set('Cache-Control', 'no-store');
   const ticketId = req.params.id;
+  let imageExtension;
   try {
     const t = await pool.query(
       'SELECT id, foto_url FROM tickets WHERE id = $1 AND usuario_id = $2',
@@ -33,6 +34,7 @@ async function ocr(req, res) {
         error: { code: 'NO_ENCONTRADO', message: 'Foto no encontrada' },
       });
     }
+    imageExtension = path.extname(foto.filename).toLowerCase();
     const filePath = path.join(foto.directory, foto.filename);
 
     // OCR en español. La primera vez descarga los datos del idioma (tarda).
@@ -52,6 +54,12 @@ async function ocr(req, res) {
       return res.status(504).json({
         error: { code: err.code, message: 'La lectura tardó demasiado. Prueba otra foto o añade las líneas a mano.' },
       });
+    }
+    if (err.code === 'ERROR_OCR' && ['.heic', '.heif'].includes(imageExtension)) {
+      return res.status(415).json({ error: {
+        code: 'OCR_FORMATO_NO_COMPATIBLE',
+        message: 'No se pudo leer este HEIC o HEIF. Usa una foto en JPEG o PNG, o añade las líneas a mano.',
+      } });
     }
     console.error('Error en OCR del ticket:', err.code || err.name);
     return res.status(500).json({
