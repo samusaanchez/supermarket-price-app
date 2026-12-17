@@ -82,3 +82,35 @@ test('scanned PDF OCR is opt-in, bounded, and prints no provisional lines', {
   });
   assert.deepEqual(await previewScanned(fixture), preview(fixture));
 });
+
+test('PDF CLI keeps the synthetic original untouched and leaves no local raster', {
+  skip: (!available || spawnSync('pdftoppm', ['-v']).status !== 0) && 'Install Poppler for scanned PDF OCR',
+  timeout: 18000,
+}, async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'pdf-cli-fixture-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const scratch = path.join(root, 'scratch');
+  await fs.mkdir(scratch);
+  const stored = 'synthetic-private-name.pdf';
+  const input = await fs.readFile(path.join(__dirname, 'ticket-digital-scanned-synthetic.pdf'));
+  await fs.writeFile(path.join(root, stored), input, { mode: 0o600 });
+  const script = path.join(__dirname, '..', 'scripts', 'previewDigitalReceipt.js');
+  const call = (...args) => spawnSync(process.execPath, [script, ...args], {
+    cwd: root, env: { ...process.env, TMPDIR: scratch }, encoding: 'utf8', timeout: 14000,
+  });
+  const scan = call(stored, '--scan-ocr');
+  assert.equal(scan.status, 0);
+  assert.equal(scan.stderr, '');
+  assert.deepEqual(JSON.parse(scan.stdout), {
+    source: 'pdf_local_ocr', status: 'review_required', pages: 1, suggested_items: 2, saved: false, ocr: 'completed',
+  });
+  assert.deepEqual(await fs.readFile(path.join(root, stored)), input);
+  assert.deepEqual((await fs.readdir(root)).sort(), ['scratch', stored]);
+  assert.deepEqual(await fs.readdir(scratch), []);
+
+  const missing = call('synthetic-missing-private-name.pdf');
+  assert.equal(missing.status, 1);
+  assert.equal(missing.stdout, '');
+  assert.equal(missing.stderr.trim(), 'No se pudo abrir el PDF local.');
+  assert.deepEqual(await fs.readdir(scratch), []);
+});
