@@ -7,41 +7,62 @@ const { recognizeReceipt } = require('../src/services/ocrWorkerClient');
 const { parsearLineas } = require('../src/services/receiptParsing');
 
 const run = promisify(execFile);
-const FIXTURE = path.join(__dirname, '..', 'test', 'ticket-synthetic.png');
-const EXPECTED = new Map([['LECHE ENTERA', 129], ['ARROZ REDONDO', 215]]);
-const VARIANTS = [
-  ['png_original', null],
-  ['jpeg_q60', ['-quality', '60']],
-  ['jpeg_giro_4', ['-rotate', '4', '-quality', '85']],
-  ['jpeg_contraste_bajo', ['+level', '40%,80%', '-quality', '85']],
-  ['jpeg_giro_7_contraste_bajo', ['-rotate', '7', '+level', '40%,80%', '-quality', '70']],
-  ['giro_4_enderezado', ['-deskew', '40%', '-colorspace', 'gray'], 'jpeg_giro_4.jpg'],
-];
+const BASIC = {
+  fixture: 'ticket-synthetic.png',
+  expected: new Map([['LECHE ENTERA', 129], ['ARROZ REDONDO', 215]]),
+  variants: [
+    ['png_original', null],
+    ['jpeg_q60', ['-quality', '60']],
+    ['jpeg_giro_4', ['-rotate', '4', '-quality', '85']],
+    ['jpeg_contraste_bajo', ['+level', '40%,80%', '-quality', '85']],
+    ['jpeg_giro_7_contraste_bajo', ['-rotate', '7', '+level', '40%,80%', '-quality', '70']],
+    ['giro_4_enderezado', ['-deskew', '40%', '-colorspace', 'gray'], 'jpeg_giro_4.jpg'],
+  ],
+};
+const REFERENCES = {
+  fixture: 'ticket-rates-synthetic.png',
+  expected: new Map([['LECHE ENTERA', 129], ['NARANJA 1,99 EUR/KG', 90]]),
+  // Known distractors from this printed fixture, not production heuristics.
+  referenceCents: new Map([['PLATANO', 199], ['TOMATE', 179], ['PERA', 199], ['NARANJA', 199]]),
+  variants: [
+    ['png_original', null],
+    ['jpeg_giro_4', ['-rotate', '4', '-quality', '80']],
+    ['jpeg_giro_7_contraste_bajo', ['-rotate', '7', '+level', '40%,80%', '-quality', '70']],
+    ['giro_4_enderezado', ['-deskew', '40%', '-colorspace', 'gray'], 'jpeg_giro_4.jpg'],
+  ],
+};
 
-function score(lines) {
+function score(lines, { expected, referenceCents } = BASIC) {
   const metrics = { exactas: 0, importes_incorrectos: 0, omitidas: 0, extras: 0 };
+  if (referenceCents) metrics.precios_referencia_propuestos = 0;
   const seen = new Set();
   for (const line of lines) {
     const name = line.texto.trim().toUpperCase().replace(/\s+/g, ' ');
-    if (!EXPECTED.has(name) || seen.has(name)) {
+    const cents = Math.round(line.precio * 100);
+    if (referenceCents) {
+      const product = name.normalize('NFD').replace(/\p{M}/gu, '').split(' ')[0];
+      if (referenceCents.get(product) === cents) metrics.precios_referencia_propuestos++;
+    }
+    if (!expected.has(name) || seen.has(name)) {
       metrics.extras++; continue;
     }
     seen.add(name);
-    if (Math.round(line.precio * 100) === EXPECTED.get(name)) metrics.exactas++;
+    if (cents === expected.get(name)) metrics.exactas++;
     else metrics.importes_incorrectos++;
   }
-  metrics.omitidas = EXPECTED.size - seen.size;
+  metrics.omitidas = expected.size - seen.size;
   return metrics;
 }
 
-async function benchmark() {
+async function benchmark(config) {
+  const fixture = path.join(__dirname, '..', 'test', config.fixture);
   const dir = await mkdtemp(path.join(os.tmpdir(), 'ocr-ticket-benchmark-'));
   const results = [];
   try {
-    for (const [variant, adjustments, fromVariant] of VARIANTS) {
-      let file = FIXTURE;
+    for (const [variant, adjustments, fromVariant] of config.variants) {
+      let file = fixture;
       if (adjustments) {
-        const source = fromVariant ? path.join(dir, fromVariant) : FIXTURE;
+        const source = fromVariant ? path.join(dir, fromVariant) : fixture;
         file = path.join(dir, `${variant}.${fromVariant ? 'png' : 'jpg'}`);
         try {
           await run('magick', [source, '-background', 'white', '-alpha', 'remove', ...adjustments, '-strip', file], {
@@ -54,27 +75,29 @@ async function benchmark() {
       }
       try {
         const lines = parsearLineas(await recognizeReceipt(file, { timeoutMs: 10_000 }));
-        results.push({ variante: variant, ...score(lines) });
+        results.push({ variante: variant, ...score(lines, config) });
       } catch (error) {
         results.push({ variante: variant, error_ocr: error.code ?? 'ERROR_OCR' });
       }
     }
-    return { fixture: 'ticket-synthetic.png', productos_esperados: EXPECTED.size, resultados: results };
+    return { fixture: config.fixture, productos_esperados: config.expected.size, resultados: results };
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
 }
 
 if (require.main === module) {
-  if (process.argv.length > 2) {
-    console.error('Esta prueba solo acepta la imagen sintética incluida; no pases rutas ni recibos personales.');
+  const args = process.argv.slice(2);
+  const config = args.length === 0 ? BASIC : args.length === 1 && args[0] === '--referencias' ? REFERENCES : null;
+  if (!config) {
+    console.error('Usa el comando sin argumentos o con --referencias. No pases rutas ni recibos personales.');
     process.exitCode = 1;
   } else {
-    benchmark().then((result) => console.log(JSON.stringify(result, null, 2))).catch((error) => {
+    benchmark(config).then((result) => console.log(JSON.stringify(result, null, 2))).catch((error) => {
       console.error(error.message);
       process.exitCode = 1;
     });
   }
 }
 
-module.exports = { score };
+module.exports = { score, scoreReferences: (lines) => score(lines, REFERENCES) };
