@@ -20,6 +20,7 @@ class _ListDetailScreenState extends State<ListDetailScreen> {
   Map<String, dynamic>? _lista;
   List<Map<String, dynamic>> _items = [];
   bool _loading = true;
+  bool _saving = false;
   String? _error;
 
   @override
@@ -59,44 +60,72 @@ class _ListDetailScreenState extends State<ListDetailScreen> {
     }
   }
 
-  Future<void> _cambiarCantidad(Map<String, dynamic> item, int nuevaCantidad) async {
-    if (nuevaCantidad < 1) return;
-    if (nuevaCantidad > 999) nuevaCantidad = 999;
-
-    // Actualización optimista: cambiamos ya en la UI, y si falla revertimos.
-    final cantidadAnterior = item['cantidad'] as int;
-    setState(() => item['cantidad'] = nuevaCantidad);
-
+  Future<void> _cambiarCantidad(Map<String, dynamic> item, int cantidad) async {
+    if (_saving || cantidad < 1 || cantidad > 999) return;
+    final service = context.read<ListasService>();
+    setState(() => _saving = true);
     try {
-      final service = context.read<ListasService>();
-      await service.updateItem(
+      final result = await service.updateItem(
         widget.listaId,
         item['id'] as String,
-        nuevaCantidad,
+        cantidad,
       );
-    } catch (e) {
       if (!mounted) return;
-      setState(() => item['cantidad'] = cantidadAnterior);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No se pudo actualizar')),
+      final confirmed = result['cantidad'];
+      if (confirmed is! int || confirmed < 1 || confirmed > 999) {
+        await _recargarTrasCambioDudoso();
+      } else {
+        setState(() => item['cantidad'] = confirmed);
+      }
+    } catch (error) {
+      await _mostrarResultadoDelCambio(
+        error,
+        'No se pudo actualizar la cantidad.',
       );
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
   }
 
   Future<void> _quitar(Map<String, dynamic> item) async {
-    final index = _items.indexOf(item);
-    setState(() => _items.remove(item));
-
+    if (_saving) return;
+    final service = context.read<ListasService>();
+    setState(() => _saving = true);
     try {
-      final service = context.read<ListasService>();
       await service.removeItem(widget.listaId, item['id'] as String);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _items.insert(index, item));
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No se pudo quitar')),
-      );
+      if (mounted) setState(() => _items.remove(item));
+    } catch (error) {
+      await _mostrarResultadoDelCambio(error, 'No se pudo quitar el producto.');
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
+  }
+
+  Future<void> _mostrarResultadoDelCambio(Object error, String message) async {
+    if (!mounted) return;
+    if (error is! ApiException ||
+        error.statusCode == 0 ||
+        error.statusCode >= 500 ||
+        error.code == 'RESULTADO_DESCONOCIDO' ||
+        error.code == 'RESPUESTA_NO_VALIDA') {
+      await _recargarTrasCambioDudoso();
+    } else {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
+    }
+  }
+
+  Future<void> _recargarTrasCambioDudoso() async {
+    // Re-read instead of guessing whether a write with no usable response landed.
+    await _cargar();
+    if (!mounted) return;
+    final message = _error == null
+        ? 'Volvimos a consultar la lista. Revisa el cambio antes de repetir.'
+        : 'No se pudo comprobar el cambio. Vuelve a cargar la lista antes de repetir.';
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -104,19 +133,22 @@ class _ListDetailScreenState extends State<ListDetailScreen> {
     return Scaffold(
       appBar: AppBar(title: Text(_lista?['nombre'] as String? ?? 'Lista')),
       body: _buildBody(),
-      floatingActionButton: _items.isNotEmpty
+      floatingActionButton: !_loading && _error == null && _items.isNotEmpty
           ? FloatingActionButton.extended(
-              onPressed: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => ComparisonScreen(
-                      listaId: widget.listaId,
-                      listaNombre: _lista?['nombre'] as String? ?? 'Lista',
-                    ),
-                  ),
-                );
-              },
+              onPressed: _saving
+                  ? null
+                  : () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => ComparisonScreen(
+                            listaId: widget.listaId,
+                            listaNombre:
+                                _lista?['nombre'] as String? ?? 'Lista',
+                          ),
+                        ),
+                      );
+                    },
               icon: const Icon(Icons.balance),
               label: const Text('Comparar precios'),
             )
@@ -160,11 +192,13 @@ class _ListDetailScreenState extends State<ListDetailScreen> {
         final item = _items[index];
         return _ItemTile(
           item: item,
-          onIncremento: () =>
-              _cambiarCantidad(item, (item['cantidad'] as int) + 1),
-          onDecremento: () =>
-              _cambiarCantidad(item, (item['cantidad'] as int) - 1),
-          onQuitar: () => _quitar(item),
+          onIncremento: _saving
+              ? null
+              : () => _cambiarCantidad(item, (item['cantidad'] as int) + 1),
+          onDecremento: _saving
+              ? null
+              : () => _cambiarCantidad(item, (item['cantidad'] as int) - 1),
+          onQuitar: _saving ? null : () => _quitar(item),
           onAbrir: () {
             Navigator.push(
               context,
@@ -183,9 +217,9 @@ class _ListDetailScreenState extends State<ListDetailScreen> {
 
 class _ItemTile extends StatelessWidget {
   final Map<String, dynamic> item;
-  final VoidCallback onIncremento;
-  final VoidCallback onDecremento;
-  final VoidCallback onQuitar;
+  final VoidCallback? onIncremento;
+  final VoidCallback? onDecremento;
+  final VoidCallback? onQuitar;
   final VoidCallback onAbrir;
 
   const _ItemTile({
