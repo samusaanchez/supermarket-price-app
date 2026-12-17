@@ -91,3 +91,32 @@ test('OCR suggests a store only from a clear merchant and unambiguous street hea
   assert.equal(extract('MERCADONA S.A.\nCALLE EJEMPLO 7\nCALLE OFICINA 3').direccion, null);
   assert.equal(extract('DIA\nCALLE EJEMPLO').direccion, null);
 });
+
+
+test('OCR does not substitute explicitly marked reference prices for line prices', () => {
+  const { lineas, revision } = analizarLineas([
+    'PLÁTANO €/KG 1,99', 'PRECIO KG 1,99', 'TOMATE 1,79 EUR/kg',
+    'PERA 0,452 kg x 1,99', 'NARANJA 1,99 EUR / KG 0,90',
+    'YOGUR NATURAL x2 2,40', '7UP LIMA 1,20',
+  ].join('\n'));
+  assert.deepEqual(lineas, [
+    { texto: 'NARANJA 1,99 EUR / KG', precio: 0.90 },
+    { texto: 'YOGUR NATURAL x2', precio: 2.40 },
+    { texto: '7UP LIMA', precio: 1.20 },
+  ]);
+  assert.deepEqual(revision.omitidas, [1, 2, 3, 4].map((linea) => ({ linea, motivo: 'detalle_de_unidad' })));
+  assert.deepEqual(revision.dudas, [
+    { indice: 0, motivos: ['varios_importes', 'precio_de_referencia'] },
+    { indice: 1, motivos: ['oferta_o_unidades'] },
+  ]);
+});
+
+test('OCR notes clearly unreadable amounts without guessing or treating IDs as prices', () => {
+  const { lineas, revision } = analizarLineas([
+    'PAN 1 29 €', 'YOGUR 1;20', 'LECHE l,20 EUR', 'QUESO 1,2O',
+    'TICKET 00120', 'MANGO 1,90', 'DTO. MANGO -0,20',
+  ].join('\n'));
+  assert.deepEqual(lineas, [{ texto: 'MANGO', precio: 1.90 }]);
+  assert.deepEqual(revision.omitidas, [1, 2, 3, 4].map((linea) => ({ linea, motivo: 'importe_final_no_claro' }))
+    .concat({ linea: 7, motivo: 'descuento' }));
+});
