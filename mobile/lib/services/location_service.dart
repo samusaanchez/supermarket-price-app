@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:geolocator/geolocator.dart';
 
 class LocationDeniedException implements Exception {
@@ -9,39 +12,52 @@ class LocationDeniedException implements Exception {
 }
 
 class LocationService {
+  static const _deadline = Duration(seconds: 12);
+
   Future<Position> current() async {
-    // 1. ¿El servicio de ubicación está encendido en el sistema?
-    final serviceEnabled = await Geolocator.isLocationServiceEnabled();
-    if (!serviceEnabled) {
+    if (!await Geolocator.isLocationServiceEnabled()) {
       throw LocationDeniedException(
-        'Activa la ubicación en tu sistema para ver tu posición.',
+        'Activa la ubicación en tu sistema para centrar el mapa.',
       );
     }
 
-    // 2. Estado del permiso
-    var permission = await Geolocator.checkPermission();
-
-    if (permission == LocationPermission.denied) {
-      permission = await Geolocator.requestPermission();
+    // The web browser asks permission on getCurrentPosition; asking separately
+    // would read the location twice and is not supported by all browsers.
+    if (!kIsWeb) {
+      var permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.deniedForever) {
         throw LocationDeniedException(
-          'Sin permiso de ubicación no podemos centrar el mapa en ti.',
+          'Permite la ubicación en los ajustes del dispositivo para centrarte.',
+        );
+      }
+      if (permission != LocationPermission.whileInUse &&
+          permission != LocationPermission.always) {
+        throw LocationDeniedException(
+          'Sin permiso de ubicación puedes seguir usando el mapa manualmente.',
         );
       }
     }
 
-    if (permission == LocationPermission.deniedForever) {
+    try {
+      return await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.medium,
+          timeLimit: _deadline,
+        ),
+      ).timeout(_deadline);
+    } on PermissionDeniedException {
       throw LocationDeniedException(
-        'Has bloqueado la ubicación permanentemente. '
-        'Actívala desde los ajustes del navegador.',
+        kIsWeb
+            ? 'Permite la ubicación en los ajustes del navegador para centrarte.'
+            : 'Permite la ubicación en los ajustes del dispositivo para centrarte.',
+      );
+    } on TimeoutException {
+      throw LocationDeniedException(
+        'No llegó la ubicación. Puedes mover el mapa manualmente.',
       );
     }
-
-    // 3. Todo ok: pedir la posición
-    return Geolocator.getCurrentPosition(
-      locationSettings: const LocationSettings(
-        accuracy: LocationAccuracy.medium,
-      ),
-    );
   }
 }
