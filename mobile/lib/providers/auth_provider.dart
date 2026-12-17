@@ -72,6 +72,7 @@ class AuthProvider extends ChangeNotifier {
       _retrySavedSession =
           error is ApiException &&
           (error.code == 'ERROR_RED' ||
+              error.code == 'TIEMPO_AGOTADO' ||
               error.code == 'RESPUESTA_NO_VALIDA' ||
               error.statusCode >= 500);
       _status = AuthStatus.unauthenticated;
