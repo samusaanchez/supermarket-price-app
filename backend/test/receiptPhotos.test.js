@@ -1,0 +1,93 @@
+const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
+const { unlink, writeFile, readdir } = require('node:fs/promises');
+const path = require('node:path');
+const { once } = require('node:events');
+const { test } = require('node:test');
+const { Client } = require('pg');
+
+const DATABASE = process.env.RECEIPT_PHOTO_TEST_DB;
+const OWNER = randomUUID();
+const OTHER = randomUUID();
+// Synthetic pixel. No real receipt data.
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lqcAAAAASUVORK5CYII=', 'base64');
+
+test('las fotos de tickets son privadas y las de catálogo siguen visibles', {
+  skip: !DATABASE && 'Configura RECEIPT_PHOTO_TEST_DB con un PostgreSQL de pruebas',
+}, async (t) => {
+  process.env.JWT_SECRET = 'clave-local-sintetica-de-pruebas-jwt';
+  const pool = require('../src/db/pool');
+  const app = require('../src/index');
+  const { signAccessToken } = require('../src/services/token');
+  const { PRIVATE_DIR } = require('../src/services/receiptPhotos');
+  const { UPLOAD_DIR } = require('../src/middleware/upload');
+  const client = new Client({ connectionString: DATABASE });
+  await client.connect();
+  t.after(() => client.end());
+
+  // Temporary tables are only visible to this connection.
+  await client.query(`
+    CREATE TEMP TABLE tickets (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(), usuario_id uuid NOT NULL,
+      foto_url text NOT NULL, estado text, created_at timestamptz DEFAULT now()
+    );
+    CREATE TEMP TABLE fotos (url text NOT NULL);
+    SET search_path TO pg_temp, pg_catalog;
+  `);
+  t.mock.method(pool, 'query', (...args) => client.query(...args));
+
+  const ticket = randomUUID();
+  const legacyName = `test-ticket-${randomUUID()}.png`;
+  const publicName = `test-catalogo-${randomUUID()}.png`;
+  const unusedName = `test-sin-registro-${randomUUID()}.png`;
+  for (const filename of [legacyName, publicName, unusedName]) {
+    const destination = path.join(UPLOAD_DIR, filename);
+    await writeFile(destination, PNG, { flag: 'wx' });
+    t.after(() => unlink(destination));
+  }
+  await client.query('INSERT INTO tickets (id, usuario_id, foto_url) VALUES ($1, $2, $3)',
+    [ticket, OWNER, `/uploads/${legacyName}`]);
+  await client.query('INSERT INTO fotos (url) VALUES ($1), ($2)',
+    [`/uploads/${publicName}`, `/uploads/${legacyName}`]);
+
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const root = `http://127.0.0.1:${server.address().port}`;
+  const auth = (id) => ({ Authorization: `Bearer ${signAccessToken(id)}` });
+  const photo = `/api/v1/tickets/${ticket}/foto`;
+
+  let response = await fetch(root + photo, { headers: auth(OWNER) });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('content-type'), 'image/png');
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), PNG);
+  assert.equal((await fetch(root + photo, { headers: auth(OTHER) })).status, 404);
+  assert.equal((await fetch(root + photo)).status, 401);
+  assert.equal((await fetch(root + '/api/v1/tickets/no-es-uuid/foto',
+    { headers: auth(OWNER) })).status, 404);
+  assert.equal((await fetch(root + `/uploads/${legacyName}`)).status, 404);
+  assert.equal((await fetch(root + `/uploads/${unusedName}`)).status, 404);
+  response = await fetch(root + `/uploads/${publicName}`);
+  assert.equal(response.status, 200);
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), PNG);
+
+  const body = new FormData();
+  body.set('foto', new Blob([PNG], { type: 'image/png' }), 'sintetico.png');
+  response = await fetch(root + '/api/v1/tickets', { method: 'POST', headers: auth(OWNER), body });
+  assert.equal(response.status, 201);
+  const created = (await response.json()).ticket;
+  assert.equal(created.foto_url, `/api/v1/tickets/${created.id}/foto`);
+  const { rows: [stored] } = await client.query('SELECT foto_url FROM tickets WHERE id = $1', [created.id]);
+  assert.match(stored.foto_url, /^\/private-tickets\/[0-9a-f-]+\.png$/);
+  const filename = path.basename(stored.foto_url);
+  const privateFile = path.join(PRIVATE_DIR, filename);
+  t.after(() => unlink(privateFile));
+  assert.ok((await readdir(PRIVATE_DIR)).includes(filename));
+  assert.ok(!(await readdir(UPLOAD_DIR)).includes(filename));
+  response = await fetch(root + created.foto_url, { headers: auth(OWNER) });
+  assert.equal(response.status, 200);
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), PNG);
+  assert.equal((await fetch(root + created.foto_url, { headers: auth(OTHER) })).status, 404);
+  assert.equal((await fetch(root + `/uploads/${filename}`)).status, 404);
+});
