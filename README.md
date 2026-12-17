@@ -38,8 +38,9 @@ flutter pub get
 flutter run -d chrome
 ```
 
-El iPhone físico no puede usar el `localhost` del ordenador. El acceso desde el
-dispositivo queda pendiente de configurar y probar con una API accesible.
+El iPhone físico no puede usar el `localhost` del ordenador. Configúralo con
+`API_ORIGIN` cuando haya una API HTTPS accesible, y prueba en el dispositivo.
+Consulta las instrucciones del [cliente Flutter](mobile/README.md).
 
 ## Dónde seguir
 
