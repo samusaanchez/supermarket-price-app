@@ -33,7 +33,12 @@ test('list item changes commit the owned item and list timestamp together', {
       producto_id uuid REFERENCES productos(id) ON DELETE CASCADE,
       cantidad int CHECK (cantidad BETWEEN 1 AND 999), UNIQUE (lista_id,producto_id));
   `);
-  const queries = t.mock.method(pool, 'query', (...args) => scoped.query(...args));
+  let race;
+  const queries = t.mock.method(pool, 'query', (...args) => {
+    const result = scoped.query(...args);
+    if (race && args[1]?.[2] === race.itemId && ++race.pending === 2) race.bothSubmitted();
+    return result;
+  });
   const owner = randomUUID();
   const list = randomUUID();
   const otherList = randomUUID();
@@ -97,4 +102,35 @@ test('list item changes commit the owned item and list timestamp together', {
   await scoped.query('ALTER TABLE listas_compra DROP CONSTRAINT reject_new_timestamp');
   assert.equal((await change('DELETE', list, one.id)).status, 204);
   assert.equal((await scoped.query('SELECT id FROM lista_items WHERE id = $1', [one.id])).rowCount, 0);
+
+  // Keep the two HTTP writes overlapping behind a real PostgreSQL parent lock.
+  const target = randomUUID();
+  const untouched = randomUUID();
+  await scoped.query('INSERT INTO lista_items VALUES ($1,$3,$5,2),($2,$4,$5,4)',
+    [target, untouched, list, otherList, product]);
+  await admin.query('BEGIN');
+  let competing;
+  let timer;
+  try {
+    await admin.query(`SELECT id FROM ${id}.listas_compra WHERE id = $1 FOR UPDATE`, [list]);
+    const submitted = new Promise((resolve) => { race = { itemId: target, pending: 0, bothSubmitted: resolve }; });
+    competing = Promise.all([change('PATCH', list, target, 5), change('DELETE', list, target)]);
+    await Promise.race([submitted, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('No se enviaron ambas mutaciones de la prueba')), 5000);
+    })]);
+  } finally {
+    clearTimeout(timer);
+    race = null;
+    await admin.query('ROLLBACK');
+  }
+  const [patch, remove] = await competing;
+  assert.equal(remove.status, 204);
+  assert.ok([200, 404].includes(patch.status));
+  if (patch.status === 200) assert.equal((await patch.json()).item.cantidad, 5);
+  else assert.equal((await patch.json()).error.code, 'NO_ENCONTRADO');
+  assert.deepEqual((await scoped.query('SELECT id, cantidad FROM lista_items WHERE producto_id = $1', [product])).rows,
+    [{ id: untouched, cantidad: 4 }]);
+  const unrelated = await scoped.query('SELECT updated_at FROM listas_compra WHERE id = $1', [otherList]);
+  assert.equal(unrelated.rows[0].updated_at.toISOString(), originalTimestamp);
+
 });
