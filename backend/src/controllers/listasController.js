@@ -209,68 +209,43 @@ async function addItem(req, res) {
     });
   }
 
-  const client = await pool.connect();
   try {
-    // Comprobamos que la lista es del usuario
-    const listaCheck = await client.query(
-      'SELECT id FROM listas_compra WHERE id = $1 AND usuario_id = $2',
-      [listaId, req.userId]
+    // Lock the owned parent first, then save the item and timestamp in one statement.
+    const { rows } = await pool.query(
+      `WITH owned AS (
+         SELECT id FROM listas_compra WHERE id = $1 AND usuario_id = $4
+         FOR NO KEY UPDATE
+       ), saved AS (
+         INSERT INTO lista_items (lista_id, producto_id, cantidad)
+         SELECT id, $2, $3 FROM owned
+         ON CONFLICT (lista_id, producto_id) DO UPDATE
+           SET cantidad = LEAST(lista_items.cantidad + EXCLUDED.cantidad, 999)
+         RETURNING id, lista_id, cantidad
+       ), touched AS (
+         UPDATE listas_compra AS l SET updated_at = NOW()
+         FROM saved WHERE l.id = saved.lista_id
+         RETURNING l.id
+       )
+       SELECT saved.id, saved.cantidad FROM saved JOIN touched ON touched.id = saved.lista_id`,
+      [listaId, productoId, cantidad, req.userId]
     );
-    if (listaCheck.rows.length === 0) {
-      return res.status(404).json({
-        error: { code: 'NO_ENCONTRADO', message: 'Lista no encontrada' },
-      });
+    if (rows.length === 0) {
+      return res.status(404).json({ error: { code: 'NO_ENCONTRADO', message: 'Lista no encontrada' } });
     }
-
-    // Intentamos insertar. Si ya existe, sumamos cantidades.
-    let itemResult;
-    try {
-      itemResult = await client.query(
-        `INSERT INTO lista_items (lista_id, producto_id, cantidad)
-         VALUES ($1, $2, $3)
-         RETURNING id, cantidad`,
-        [listaId, productoId, cantidad]
-      );
-    } catch (insertErr) {
-      if (insertErr.code === '23505') {
-        // Ya existe: sumar cantidad (respetando el tope de 999)
-        itemResult = await client.query(
-          `UPDATE lista_items
-           SET cantidad = LEAST(cantidad + $3, 999)
-           WHERE lista_id = $1 AND producto_id = $2
-           RETURNING id, cantidad`,
-          [listaId, productoId, cantidad]
-        );
-      } else if (insertErr.code === '23503') {
-        return res.status(404).json({
-          error: {
-            code: 'PRODUCTO_NO_EXISTE',
-            message: 'El producto no existe',
-          },
-        });
-      } else {
-        throw insertErr;
-      }
-    }
-
-    await client.query(
-      'UPDATE listas_compra SET updated_at = NOW() WHERE id = $1',
-      [listaId]
-    );
-
-    return res.status(201).json({ item: itemResult.rows[0] });
+    return res.status(201).json({ item: rows[0] });
   } catch (err) {
     if (err.code === '22P02') {
       return res.status(400).json({
         error: { code: 'ID_INVALIDO', message: 'El id no es válido' },
       });
     }
-    console.error('Error añadiendo item:', err);
+    if (err.code === '23503') {
+      return res.status(404).json({ error: { code: 'PRODUCTO_NO_EXISTE', message: 'El producto no existe' } });
+    }
+    console.error('Error añadiendo item:', err.code || err.name);
     return res.status(500).json({
       error: { code: 'ERROR_INTERNO', message: 'Algo falló' },
     });
-  } finally {
-    client.release();
   }
 }
 
