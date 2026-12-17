@@ -1,6 +1,17 @@
 const { toCents, fromCents } = require('../services/priceCents');
 const pool = require('../db/pool');
 
+function itemQuantity(body, { defaultIfMissing = false } = {}) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
+  if (!Object.hasOwn(body, 'cantidad')) return defaultIfMissing ? 1 : null;
+  const input = body.cantidad;
+  if (typeof input !== 'number' && typeof input !== 'string') return null;
+  const quantity = Number(input);
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 999 ||
+      (typeof input === 'string' && String(quantity) !== input)) return null;
+  return quantity;
+}
+
 // GET /listas
 async function list(req, res) {
   try {
@@ -178,8 +189,8 @@ async function remove(req, res) {
 // POST /listas/:id/items
 async function addItem(req, res) {
   const listaId = req.params.id;
-  const productoId = req.body.producto_id;
-  const cantidad = parseInt(req.body.cantidad, 10) || 1;
+  const productoId = req.body?.producto_id;
+  const cantidad = itemQuantity(req.body, { defaultIfMissing: true });
 
   if (!productoId) {
     return res.status(400).json({
@@ -189,7 +200,7 @@ async function addItem(req, res) {
       },
     });
   }
-  if (cantidad < 1 || cantidad > 999) {
+  if (cantidad === null) {
     return res.status(400).json({
       error: {
         code: 'CANTIDAD_INVALIDA',
@@ -266,9 +277,9 @@ async function addItem(req, res) {
 // PATCH /listas/:id/items/:itemId
 async function updateItem(req, res) {
   const { id: listaId, itemId } = req.params;
-  const cantidad = parseInt(req.body.cantidad, 10);
+  const cantidad = itemQuantity(req.body);
 
-  if (isNaN(cantidad) || cantidad < 1 || cantidad > 999) {
+  if (cantidad === null) {
     return res.status(400).json({
       error: {
         code: 'CANTIDAD_INVALIDA',
