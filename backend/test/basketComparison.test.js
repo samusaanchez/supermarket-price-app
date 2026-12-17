@@ -27,23 +27,29 @@ test('basket comparison ranks coverage before price and never substitutes anothe
       (4, 'Aún inactivo', 'Cadena ficticia', false);`);
   t.mock.method(pool, 'query', (...args) => client.query(...args));
   const owner = randomUUID();
+  const otherOwner = randomUUID();
   const listId = randomUUID();
+  const otherListId = randomUUID();
   const emptyListId = randomUUID();
   const productA = randomUUID();
   const productB = randomUUID();
-  await client.query(`INSERT INTO listas_compra VALUES ($1,$2,'Cesta ficticia'), ($3,$2,'Vacía')`, [listId, owner, emptyListId]);
+  await client.query(`INSERT INTO listas_compra VALUES ($1,$2,'Cesta ficticia'), ($3,$2,'Vacía'), ($4,$5,'Otra cesta ficticia')`,
+    [listId, owner, emptyListId, otherListId, otherOwner]);
   await client.query(`INSERT INTO productos (id,nombre,marca,tamano)
     VALUES ($1,'Producto A','Marca ficticia','1 kg'), ($2,'Producto B','Marca ficticia','1 L')`, [productA, productB]);
-  await client.query(`INSERT INTO lista_items VALUES ($1,$2,$3,3,'2026-12-01'), ($4,$2,$5,2,'2026-12-02')`,
-    [randomUUID(), listId, productA, randomUUID(), productB]);
-  await client.query(`INSERT INTO precios VALUES ($1,1,0.10,'2026-12-10'), ($2,1,1.25,'2026-12-11'),
-    ($1,2,0.20,'2026-12-12'), ($2,2,0.99,'2026-12-13'), ($1,4,0.01,'2026-12-11'), ($2,4,0.01,'2026-12-11')`, [productA, productB]);
+  await client.query(`INSERT INTO lista_items VALUES
+    ($1,$2,$3,3,'2026-12-01'), ($4,$2,$5,2,'2026-12-02'), ($6,$7,$3,5,'2026-12-01')`,
+    [randomUUID(), listId, productA, randomUUID(), productB, randomUUID(), otherListId]);
+  await client.query(`INSERT INTO precios VALUES ($1,1,0.10,'2026-12-10T12:00:00Z'), ($2,1,1.25,'2026-12-11'),
+    ($1,2,0.20,'2026-12-12T12:00:00Z'), ($2,2,0.99,'2026-12-13'), ($1,4,0.01,'2026-12-11'), ($2,4,0.01,'2026-12-11')`, [productA, productB]);
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const root = `http://127.0.0.1:${server.address().port}/api/v1/listas`;
   const compare = (id, user = owner) => fetch(`${root}/${id}/comparar`, { headers: { Authorization: `Bearer ${signAccessToken(user)}` } });
   assert.equal((await compare(listId, randomUUID())).status, 404);
+  assert.equal((await compare(listId, otherOwner)).status, 404);
+  assert.equal((await compare(otherListId, owner)).status, 404);
   const empty = await compare(emptyListId);
   assert.equal(empty.status, 200);
   assert.deepEqual((await empty.json()).supermercados, []);
@@ -57,7 +63,21 @@ test('basket comparison ranks coverage before price and never substitutes anothe
   assert.deepEqual(first.supermercados[0].items.map((i) => [i.cantidad, i.subtotal]), [[3, '0.60'], [2, '1.98']]);
   assert.ok(first.supermercados[2].items.every((i) => i.precio === null && i.subtotal === null));
 
-  await client.query('UPDATE lista_items SET cantidad = 1');
+  const other = await compare(otherListId, otherOwner);
+  assert.equal(other.status, 200);
+  assert.equal(other.headers.get('cache-control'), 'no-store');
+  const otherBasket = await other.json();
+  assert.equal(otherBasket.items_count, 1);
+  assert.deepEqual(otherBasket.supermercados.map((s) => [s.supermercado_id, s.productos_disponibles, s.total]),
+    [[1, 1, '0.50'], [2, 1, '1.00'], [3, 0, '0.00']]);
+  const perBranch = otherBasket.supermercados.map((s) => s.items[0]);
+  assert.deepEqual(perBranch.map((i) => [i.cantidad, i.precio, i.subtotal]),
+    [[5, '0.10', '0.50'], [5, '0.20', '1.00'], [5, null, null]]);
+  assert.equal(perBranch[0].fecha_actualizacion.slice(0, 10), '2026-12-10');
+  assert.equal(perBranch[1].fecha_actualizacion.slice(0, 10), '2026-12-12');
+  assert.equal(perBranch[2].fecha_actualizacion, null);
+
+  await client.query('UPDATE lista_items SET cantidad = 1 WHERE lista_id = $1', [listId]);
   await client.query('UPDATE precios SET precio = 10 WHERE supermercado_id = 1');
   await client.query('UPDATE precios SET precio = 0.50 WHERE supermercado_id = 2 AND producto_id = $1', [productA]);
   await client.query('DELETE FROM precios WHERE supermercado_id = 2 AND producto_id = $1', [productB]);
@@ -70,9 +90,9 @@ test('basket comparison ranks coverage before price and never substitutes anothe
   assert.equal(partial.supermercados[1].items[1].fecha_actualizacion, null);
 
   // A costs 2 × 1.50, B costs 3 × 1.00. Both have one known price.
-  await client.query('UPDATE lista_items SET cantidad = CASE WHEN producto_id = $1 THEN 2 ELSE 3 END', [productA]);
+  await client.query('UPDATE lista_items SET cantidad = CASE WHEN producto_id = $1 THEN 2 ELSE 3 END WHERE lista_id = $2', [productA, listId]);
   await client.query('DELETE FROM precios WHERE supermercado_id IN (1, 2)');
-  await client.query(`INSERT INTO precios VALUES ($1,1,1.50,'2026-12-12'), ($2,2,1.00,'2026-12-13')`, [productA, productB]);
+  await client.query(`INSERT INTO precios VALUES ($1,1,1.50,'2026-12-12T12:00:00Z'), ($2,2,1.00,'2026-12-13')`, [productA, productB]);
   response = await compare(listId);
   assert.equal(response.status, 200);
   const tie = await response.json();
