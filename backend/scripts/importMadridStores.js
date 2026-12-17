@@ -63,6 +63,7 @@ function nearby(a, b) {
 
 async function importStores(client, preview, reviews, { apply = false } = {}) {
   const rows = inputRows(preview, reviews);
+  const census = new Map(preview.sucursales.map((store) => [store.id_local, store]));
   const decisions = [];
   await client.query(apply ? 'BEGIN' : 'BEGIN READ ONLY');
   try {
@@ -81,11 +82,17 @@ async function importStores(client, preview, reviews, { apply = false } = {}) {
         continue;
       }
       const sameChain = (store) => store.cadena?.trim().toLowerCase() === row.cadena.trim().toLowerCase();
-      // Do not pick one row of a disputed pair based on input order.
-      const otherCandidates = rows.filter((other) => other.id_local !== row.id_local && sameChain(other));
-      const near = [...known, ...otherCandidates].filter((store) => nearby(store, row) && (!store.cadena || sameChain(store)));
-      if (near.length) {
-        decisions.push({ id_local: row.id_local, estado: 'revision_por_proximidad', coincidencias: near.map((store) => store.id ?? store.id_local) });
+      // Reviewing only one of two candidates does not remove the census conflict.
+      const source = census.get(row.id_local);
+      const flagged = new Set(Array.isArray(source.posibles_duplicados_censo)
+        ? source.posibles_duplicados_censo.filter((id) => typeof id === 'string' && census.has(id)) : []);
+      const censusMatches = [...census.values()].filter((other) => other.id_local !== row.id_local &&
+        typeof other.cadena === 'string' && sameChain(other) && (flagged.has(other.id_local) ||
+        (Number.isFinite(other.lat) && Number.isFinite(other.lng) && nearby(other, row))));
+      const near = known.filter((store) => nearby(store, row) && (!store.cadena || sameChain(store)));
+      const matches = [...near.map((store) => store.id), ...censusMatches.map((store) => store.id_local)];
+      if (matches.length) {
+        decisions.push({ id_local: row.id_local, estado: 'revision_por_proximidad', coincidencias: matches });
         continue;
       }
       let appId;
