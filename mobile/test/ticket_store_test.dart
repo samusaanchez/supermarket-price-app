@@ -1,0 +1,27 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mobile/services/tickets_service.dart';
+
+void main() {
+  final a = {'id': 1, 'cadena': 'Dia', 'direccion': 'Calle Prueba 8'};
+  final b = {'id': 2, 'cadena': 'Dia', 'direccion': 'Calle Prueba 12'};
+  final c = {'id': 3, 'cadena': 'Alcampo', 'direccion': 'Calle Prueba 8'};
+  final duplicate = {...a, 'id': 4};
+
+  test('OCR suggests a single store only for a chain and address match', () {
+    expect(
+      TicketsService.suggestStore(
+        [a, b, c],
+        ' DIA ',
+        'Calle Prueba 8, 28000 Madrid',
+      ),
+      1,
+    );
+    expect(TicketsService.suggestStore([a], 'Dia', null), isNull);
+    expect(TicketsService.suggestStore([a], 'Dia', 'Calle Prueba 12'), isNull);
+    expect(
+      TicketsService.suggestStore([a, duplicate], 'Dia', 'Calle Prueba 8'),
+      isNull,
+    );
+    expect(TicketsService.suggestStore([c], 'Dia', 'Calle Prueba 8'), isNull);
+  });
+}
