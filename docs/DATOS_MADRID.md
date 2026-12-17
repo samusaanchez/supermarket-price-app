@@ -46,6 +46,25 @@ de 15 metros también quedan para revisión. Solo devuelve conteos por defecto;
 consulta la red ni modifica la base. El comparador se ha probado con cargas
 sintéticas; no se ha comparado un par de cargas oficiales.
 
+## Registrar una revisión sin decidir altas
+
+Anota el `id_local`, la **fecha de revisión**, el resultado (`corroborado`,
+`ambiguo` o `pendiente`), la referencia oficial consultada y un motivo corto.
+La fecha de revisión no sustituye la fecha censal. No copies domicilios ni
+coordenadas al informe de revisión. Corroborar una referencia no significa que
+la sucursal esté dada de alta en la app ni que tenga precios disponibles.
+
+- `corroborado`: la ficha oficial identifica la misma sede sin contradicción.
+- `ambiguo`: hay dos accesos, números o intervalos plausibles y falta comprobar
+  si corresponden al mismo local. Un solape de números no basta para corroborar.
+- `pendiente`: falta una referencia oficial suficiente o el dato básico para
+  cotejarlo. Conserva la fila como pendiente, sin elegir ni fusionar registros.
+
+Ejemplos ficticios: `000001`, `2026-12-17`, `ambiguo`, ficha ficticia `A-01`,
+`esquina_sin_equivalencia`; `000002`, `2026-12-17`, `pendiente`, sin ficha,
+`numero_no_comprobado`. Cuando exista una ficha oficial, registra su URL o un
+identificador verificable, sin datos de acceso o parámetros privados.
+
 ## Primera pasada
 
 Carga municipal del 16/12/2026: 534 candidatos de 9 cadenas con coordenadas
