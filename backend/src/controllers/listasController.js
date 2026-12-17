@@ -1,3 +1,4 @@
+const { toCents, fromCents } = require('../services/priceCents');
 const pool = require('../db/pool');
 
 // GET /listas
@@ -413,12 +414,13 @@ async function comparar(req, res) {
     const productoIds = itemsResult.rows.map((r) => r.producto_id);
     const preciosResult = await pool.query(
       `SELECT
-         producto_id,
-         supermercado_id,
-         precio,
-         fecha_actualizacion
-       FROM precios
-       WHERE producto_id = ANY($1::uuid[])`,
+         p.producto_id,
+         p.supermercado_id,
+         p.precio,
+         p.fecha_actualizacion
+       FROM precios p
+       JOIN supermercados s ON s.id = p.supermercado_id AND s.activo IS TRUE
+       WHERE p.producto_id = ANY($1::uuid[])`,
       [productoIds]
     );
 
@@ -446,15 +448,13 @@ async function comparar(req, res) {
           precio: precioInfo ? precioInfo.precio : null,
           fecha_actualizacion: precioInfo ? precioInfo.fecha_actualizacion : null,
           subtotal: precioInfo
-            ? (parseFloat(precioInfo.precio) * item.cantidad).toFixed(2)
+            ? fromCents(toCents(precioInfo.precio) * BigInt(item.cantidad))
             : null,
         };
       });
 
       const disponibles = items.filter((i) => i.precio !== null);
-      const total = disponibles
-        .reduce((sum, i) => sum + parseFloat(i.subtotal), 0)
-        .toFixed(2);
+      const total = fromCents(disponibles.reduce((sum, i) => sum + toCents(i.subtotal), 0n));
 
       return {
         supermercado_id: s.id,
@@ -474,7 +474,9 @@ async function comparar(req, res) {
         return b.productos_disponibles - a.productos_disponibles;
       }
       // Después: más barato primero
-      return parseFloat(a.total) - parseFloat(b.total);
+      const difference = toCents(a.total) - toCents(b.total);
+      if (difference !== 0n) return difference < 0n ? -1 : 1;
+      return a.supermercado_id - b.supermercado_id;
     });
 
     return res.json({
