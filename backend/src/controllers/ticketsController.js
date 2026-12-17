@@ -7,6 +7,7 @@ const { PRIVATE_PREFIX, locateReceiptPhoto, publicTicket } = require('../service
 const { analizarLineas, parsearCabecera } = require('../services/receiptParsing');
 const { BUSY, createOcrGate } = require('../services/ocrCapacity');
 const { UUID, confirmationInput, ReceiptInputError } = require('../services/receiptConfirmation');
+const { matchingRows, matchRows, MAX_LINES } = require('../services/receiptMatching');
 
 const recognizeOneReceipt = createOcrGate();
 
@@ -163,47 +164,16 @@ async function getById(req, res) {
 // Recibe líneas de texto (del OCR) y propone productos + clasificación de confianza.
 // Umbrales: >=0.8 auto, >=0.4 revisar, resto sin_match. (Regla 5 -> híbrido)
 async function emparejar(req, res) {
-  const lineas = req.body.lineas;
-  if (!Array.isArray(lineas) || lineas.length === 0) {
+  res.set('Cache-Control', 'no-store');
+  const lineas = matchingRows(req.body);
+  if (!lineas) {
     return res.status(400).json({
-      error: { code: 'LINEAS_REQUERIDAS', message: 'Envía al menos una línea' },
+      error: { code: 'LINEAS_INVALIDAS', message: `Envía entre 1 y ${MAX_LINES} líneas de texto válidas.` },
     });
   }
 
   try {
-    const resultados = [];
-    for (const linea of lineas) {
-      const texto = (linea.texto || '').trim();
-      const precio = linea.precio ?? null;
-
-      let candidatos = [];
-      if (texto.length >= 2) {
-        const { rows } = await pool.query(
-          `SELECT p.id, p.nombre, p.marca, p.tamano, p.presentacion, p.variante,
-                  similarity(unaccent(lower(p.nombre || ' ' || p.marca)),
-                             unaccent(lower($1))) AS similitud
-           FROM productos p
-           WHERE unaccent(lower(p.nombre || ' ' || p.marca)) % unaccent(lower($1))
-           ORDER BY similitud DESC
-           LIMIT 3`,
-          [texto]
-        );
-        candidatos = rows;
-      }
-
-      const top = candidatos.length > 0 ? Number(candidatos[0].similitud) : 0;
-      let clasificacion;
-      if (top >= 0.8) {
-        clasificacion = 'auto';
-      } else if (top >= 0.4) {
-        clasificacion = 'revisar';
-      } else {
-        clasificacion = 'sin_match';
-      }
-
-      resultados.push({ texto, precio, clasificacion, similitud_top: top, candidatos });
-    }
-
+    const resultados = await matchRows(pool, lineas);
     const resumen = {
       total: resultados.length,
       auto: resultados.filter((r) => r.clasificacion === 'auto').length,
@@ -213,7 +183,7 @@ async function emparejar(req, res) {
 
     return res.json({ resultados, resumen });
   } catch (err) {
-    console.error('Error emparejando líneas:', err);
+    console.error('Error emparejando líneas:', err.code || err.name);
     return res.status(500).json({
       error: { code: 'ERROR_INTERNO', message: 'Algo falló' },
     });
