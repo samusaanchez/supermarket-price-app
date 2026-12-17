@@ -149,7 +149,7 @@ confianza disponible cuando se confirmó el dato; no se propagan por cadena.
 | Lidl, Tirso de Molina 16 (dos IDs) | [Una ficha oficial en el 16][lidl-tirso]. | Un solo local anunciado; no elegir un ID por orden. |
 | Ahorramas, José del Hierro 55 y 57 | [Una ficha oficial para el 55–57][ah-hierro]. | Tratar como un establecimiento; elegir registro y acceso al revisar. |
 | Carrefour, Conde de Peñalver 15 y 17 | [La ficha de Carrefour Market sitúa el local en el 15][car-penalver]. | El 15 tiene respaldo; no cargar el 17 como segundo local. |
-| Ahorramas, Víctor Manuel III 9 y 11 A | [Ahorramas publica el 11][ah-victor]. | El 9 no queda corroborado; revisar el sufijo del 11 A. |
+| Ahorramas, Víctor Manuel III 9 y 11 A | [Ahorramas publica el 11][ah-victor]. | El 11 y el 11 A son portales distintos; ambos registros censales quedan pendientes de correspondencia. |
 | Mercadona, Pintor Juan Gris 3 y San Germán 6 | [Mercadona indica el 3][merc-gris]; [Alimarket describe la esquina con San Germán 6][ali-gris]. | No duplicar esa esquina. |
 | Dia, Oña 119 y 123 | [Dia publica el 123][dia-ona]. | El 123 tiene respaldo; dejar el 119 pendiente. |
 | Alcampo, Paseo de la Esperanza 45 | La [ficha oficial de Alcampo][alcampo] indica 51. | Mantener fuera hasta comprobar el acceso y la correspondencia; no sustituir números a ciegas. |
@@ -163,6 +163,15 @@ La [ficha de Lidl][lidl-tirso] corrobora la dirección, pero no identifica cuál
 de los dos registros censales corresponde a la tienda anunciada. Mantener
 ambos pendientes de esa correspondencia: no elegir por orden, fusionar ni
 cargar dos tiendas por compartir el portal.
+
+**Ahorramas, Víctor Manuel III, contraste del 17/12/2026.** Las cargas
+censales del [9][actividades-nov26] y [16 de diciembre][actividades] conservan
+los dos locales en el 9 y el 11 A, respectivamente. En cada local coinciden
+el portal del edificio y el de acceso. El [callejero oficial][callejero-portales]
+distingue tres portales en la misma vía: 9, 11 y 11 A. La [ficha de
+Ahorramas][ah-victor] publica el 11, sin letra, y no identifica ninguno de
+los dos registros censales. Mantener ambos pendientes: no equiparar el 11
+con el 11 A, sustituir el 9 ni deducir una segunda tienda o un cierre.
 
 **Alcampo, Paseo de la Esperanza, contraste del 17/12/2026.** El [histórico
 con carga del 09/12/2026][actividades-nov26] y el [vigente con carga del
