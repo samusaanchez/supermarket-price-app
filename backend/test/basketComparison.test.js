@@ -32,6 +32,7 @@ test('basket comparison ranks coverage before price and never substitutes anothe
   const otherListId = randomUUID();
   const emptyListId = randomUUID();
   const itemA = randomUUID();
+  const itemB = randomUUID();
   const productA = randomUUID();
   const productB = randomUUID();
   await client.query(`INSERT INTO listas_compra (id,usuario_id,nombre) VALUES ($1,$2,'Cesta ficticia'), ($3,$2,'Vacía'), ($4,$5,'Otra cesta ficticia')`,
@@ -40,7 +41,7 @@ test('basket comparison ranks coverage before price and never substitutes anothe
     VALUES ($1,'Yogur natural','Marca ficticia','125 g'), ($2,'Yogur natural','Marca ficticia','500 g')`, [productA, productB]);
   await client.query(`INSERT INTO lista_items VALUES
     ($1,$2,$3,3,'2026-12-01'), ($4,$2,$5,2,'2026-12-02'), ($6,$7,$3,5,'2026-12-01')`,
-    [itemA, listId, productA, randomUUID(), productB, randomUUID(), otherListId]);
+    [itemA, listId, productA, itemB, productB, randomUUID(), otherListId]);
   await client.query(`INSERT INTO precios VALUES ($1,1,0.10,'2026-12-10T12:00:00Z'), ($2,1,1.25,'2026-12-11'),
     ($1,2,0.20,'2026-12-12T12:00:00Z'), ($2,2,0.99,'2026-12-13'), ($1,4,0.01,'2026-12-11'), ($2,4,0.01,'2026-12-11')`, [productA, productB]);
   const server = app.listen(0, '127.0.0.1');
@@ -171,6 +172,27 @@ test('basket comparison ranks coverage before price and never substitutes anothe
     branch.items.length === 1 && branch.items[0].producto_id === productB && branch.items[0].cantidad === 3));
   assert.equal((await client.query('SELECT precio FROM precios WHERE producto_id = $1 AND supermercado_id = 1', [productA])).rows[0].precio, '1.00');
   assert.equal((await client.query('SELECT cantidad FROM lista_items WHERE lista_id = $1 AND producto_id = $2', [otherListId, productA])).rows[0].cantidad, 5);
+
+  // The last removal returns no representation; only a fresh comparison can
+  // establish empty state rather than reusing pre-delete stored totals.
+  const siblingBefore = await compare(otherListId, otherOwner);
+  assert.equal(siblingBefore.status, 200);
+  const siblingBeforeBody = await siblingBefore.json();
+  const lastRemoval = await fetch(`${root}/${listId}/items/${itemB}`, {
+    method: 'DELETE', headers: { Authorization: `Bearer ${signAccessToken(owner)}` },
+  });
+  assert.equal(lastRemoval.status, 204);
+  assert.equal(await lastRemoval.text(), '');
+  const noLines = await compare(listId);
+  assert.equal(noLines.status, 200);
+  assert.equal(noLines.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await noLines.json(), { lista: afterDeleteBody.lista, supermercados: [], items_count: 0 });
+  assert.equal(afterDeleteBody.items_count, 1);
+  assert.ok(afterDeleteBody.supermercados.some((branch) => Number(branch.total) > 0));
+  const siblingAfter = await compare(otherListId, otherOwner);
+  assert.equal(siblingAfter.status, 200);
+  assert.deepEqual(await siblingAfter.json(), siblingBeforeBody);
+
 
 
 
