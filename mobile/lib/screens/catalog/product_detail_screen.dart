@@ -619,7 +619,8 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     final pos = f['votos_positivos'] ?? 0;
     final neg = f['votos_negativos'] ?? 0;
     final miId = context.read<AuthProvider>().user?['id'];
-    final esMia = miId != null && f['usuario_id'] == miId;
+    // Older backends may not send es_mia yet.
+    final esMia = f['es_mia'] as bool? ?? (miId != null && f['usuario_id'] == miId);
 
     return SizedBox(
       width: 150,
