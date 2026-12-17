@@ -126,5 +126,23 @@ test('basket comparison ranks coverage before price and never substitutes anothe
   assert.deepEqual(reopened.supermercados.filter((branch) => branch.supermercado_id !== 4), tie.supermercados);
   assert.equal((await client.query('SELECT count(*)::int AS n FROM precios WHERE supermercado_id = 4')).rows[0].n, 1);
 
+  // 3 × 0.10 and 2 × 0.15 really tie. Binary floating point can make
+  // the lower-ID branch look more expensive; compare exact cents instead.
+  await client.query('DELETE FROM precios WHERE supermercado_id IN (1, 2)');
+  await client.query(`INSERT INTO precios VALUES ($1,1,0.10,'2026-12-12'), ($2,2,0.15,'2026-12-13')`, [productB, productA]);
+  const totalsForPair = (result) => result.supermercados.filter((branch) => [1, 2].includes(branch.supermercado_id))
+    .map((branch) => [branch.supermercado_id, branch.productos_disponibles, branch.total]);
+  response = await compare(listId);
+  assert.equal(response.status, 200);
+  assert.deepEqual(totalsForPair(await response.json()), [[1, 1, '0.30'], [2, 1, '0.30']]);
+
+  // An actual one-cent difference must reverse that stable-ID tie order.
+  await client.query('UPDATE lista_items SET cantidad = 1 WHERE lista_id = $1 AND producto_id = $2', [listId, productA]);
+  await client.query('UPDATE precios SET precio = 0.29 WHERE supermercado_id = 2 AND producto_id = $1', [productA]);
+  response = await compare(listId);
+  assert.equal(response.status, 200);
+  assert.deepEqual(totalsForPair(await response.json()), [[2, 1, '0.29'], [1, 1, '0.30']]);
+
+
 
 });
