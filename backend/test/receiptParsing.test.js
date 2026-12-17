@@ -5,7 +5,7 @@ const { parsearLineas, parsearCabecera } = require('../src/services/receiptParsi
 
 const LINES = [
   'LECHE ENTERA 1,29 €', '2 ARROZ REDONDO 2.15 EUR', 'PLÁTANO 0,835 kg 2,45',
-  '0,835 kg x 2,94', 'DTO. CESTA -0,15', 'CUPÓN AHORRO 0,50', 'LECHE -0,99 €',
+  '0,835 kg x 2,94', 'DTO. CESTA -0,15', 'CUPÓN AHORRO 0,50', 'LECHE -0,99 €', 'QUESO - 0,45', 'PAN − 0,20 EUR',
   'TOTAL 5,89', 'IVA 0,48', '4% 0,48', 'PAGO CON TARJETA 5,89', '1 BOTELLA 0,00',
 ].join('\n');
 
