@@ -393,14 +393,18 @@ async function porCodigo(req, res) {
   }
 }
 
+function ratingScore(value) {
+  if (typeof value === 'string' && value.length === 1 && /^[1-5]$/.test(value)) return Number(value);
+  if (typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 5) return value;
+  return null;
+}
+
 // POST /productos/:id/valoraciones  (calidad + precio, 1-5; una por usuario)
 async function valorar(req, res) {
   const productoId = req.params.id;
-  const calidad = Number(req.body.calidad);
-  const precio = Number(req.body.precio);
-
-  const ok = (n) => Number.isInteger(n) && n >= 1 && n <= 5;
-  if (!ok(calidad) || !ok(precio)) {
+  const calidad = ratingScore(req.body?.calidad);
+  const precio = ratingScore(req.body?.precio);
+  if (calidad === null || precio === null) {
     return res.status(400).json({
       error: {
         code: 'VALORACION_INVALIDA',
@@ -450,7 +454,7 @@ async function valorar(req, res) {
         error: { code: 'ID_INVALIDO', message: 'El id no es válido' },
       });
     }
-    console.error('Error valorando producto:', err);
+    console.error('Error valorando producto:', err.code || err.name);
     return res.status(500).json({
       error: { code: 'ERROR_INTERNO', message: 'Algo falló' },
     });

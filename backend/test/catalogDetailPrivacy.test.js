@@ -59,10 +59,21 @@ test('catalog detail returns only the current viewer rating and does not allow s
       mi_calidad: ownScores[0], mi_precio: ownScores[1],
     });
   }
-  const posted = await fetch(`${root}/${product}/valoraciones`, {
+  const submit = (body) => fetch(`${root}/${product}/valoraciones`, {
     method: 'POST', headers: { ...headers(viewerA), 'Content-Type': 'application/json' },
-    body: JSON.stringify({ calidad: 4, precio: 2 }),
+    body: body === undefined ? undefined : JSON.stringify(body),
   });
+  const readsBeforeInvalid = queries.mock.callCount();
+  for (const body of [undefined, {}, [], { calidad: 4 }, { calidad: true, precio: 2 },
+    { calidad: [4], precio: 2 }, { calidad: '4.0', precio: 2 },
+    { calidad: 2.5, precio: 2 }, { calidad: 4, precio: 0 }, { calidad: 4, precio: null }]) {
+    const invalid = await submit(body);
+    assert.equal(invalid.status, 400);
+    assert.equal(invalid.headers.get('cache-control'), 'no-store');
+    assert.equal((await invalid.json()).error.code, 'VALORACION_INVALIDA');
+  }
+  assert.equal(queries.mock.callCount(), readsBeforeInvalid);
+  const posted = await submit({ calidad: 4, precio: '2' });
   assert.equal(posted.status, 200);
   assert.equal(posted.headers.get('cache-control'), 'no-store');
   const own = (await posted.json()).valoracion;
