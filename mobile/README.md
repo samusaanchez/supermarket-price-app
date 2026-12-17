@@ -27,7 +27,9 @@ flutter run -d <id-del-iphone> --dart-define=API_ORIGIN=https://api.example.inva
 ```
 
 Sustituye la dirección de ejemplo por tu API. El mismo parámetro funciona para
-web. Este repositorio no aprovisiona ni aloja la API.
+web. Una compilación de producción exige ese origen HTTPS y no usa `localhost`
+por defecto. En desarrollo, HTTP explícito solo se admite en loopback.
+Este repositorio no aprovisiona ni aloja la API.
 
 La subida de tickets y la revisión son las mismas pantallas en ambas
 plataformas. Usa imágenes de prueba sin datos personales.
