@@ -6,6 +6,8 @@ multipart.
 
 ## Puesta en marcha
 
+Usa Node.js 22 o posterior y `npm ci` en la plataforma que ejecutará la API.
+
 ```bash
 npm ci
 cp .env.example .env
@@ -107,3 +109,23 @@ OCR y confirmación del precio para una única sucursal. Usa una base vacía nue
 en cada ejecución. No uses una copia con datos de usuarios.
 
 Open Food Facts se consulta por código de barras. No interviene en el OCR.
+
+
+## Fotos de catálogo
+
+`POST /api/v1/fotos` recibe una foto fija JPEG, PNG o WebP de hasta 10 MiB y
+25 megapíxeles. La API corrige la orientación visible y guarda un JPEG de hasta
+1.600 píxeles por lado, sin conservar los metadatos del archivo de entrada.
+Solo se sirve la copia derivada con la referencia de catálogo; el original de
+la subida no se escribe a disco. Esto no elimina nada visible en la foto.
+
+El cambio cubre subidas nuevas. No revisa ni vuelve a codificar fotos antiguas,
+no cambia las imágenes externas y no cambia las reglas de fotos privadas de
+los tickets. Si el selector entrega un formato no compatible, elige o exporta
+un JPEG o PNG. La prueba usa una imagen sintética con metadatos de ejemplo;
+queda pendiente comprobar qué archivo entrega un iPhone físico.
+
+```bash
+node --test test/catalogImages.test.js
+# RECEIPT_PHOTO_TEST_DB habilita también la prueba HTTP con PostgreSQL.
+```
