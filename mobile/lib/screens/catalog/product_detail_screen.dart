@@ -50,8 +50,11 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
 
   Future<void> _subirFoto() async {
     try {
-      final img =
-          await _picker.pickImage(source: ImageSource.gallery, imageQuality: 85);
+      final img = await _picker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 85,
+        requestFullMetadata: false,
+      );
       if (img == null) return;
       final Uint8List bytes = await img.readAsBytes();
       await context.read<ProductosService>().subirFoto(
