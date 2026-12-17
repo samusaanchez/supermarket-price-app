@@ -73,6 +73,14 @@ test('las fotos de tickets son privadas y las de catálogo siguen visibles', {
   assert.equal(response.status, 200);
   assert.deepEqual(Buffer.from(await response.arrayBuffer()), PNG);
 
+  const beforeReject = (await readdir(PRIVATE_DIR)).sort();
+  const invalidPhoto = new FormData();
+  invalidPhoto.set('foto', new Blob(['synthetic text'], { type: 'image/png' }), 'sintetico.png');
+  response = await fetch(root + '/api/v1/tickets', { method: 'POST', headers: auth(OWNER), body: invalidPhoto });
+  assert.equal(response.status, 415);
+  assert.equal((await response.json()).error.code, 'FOTO_FORMATO_INVALIDO');
+  assert.deepEqual((await readdir(PRIVATE_DIR)).sort(), beforeReject);
+
   const body = new FormData();
   body.set('foto', new Blob([PNG], { type: 'image/png' }), 'sintetico.png');
   response = await fetch(root + '/api/v1/tickets', { method: 'POST', headers: auth(OWNER), body });
