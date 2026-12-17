@@ -1,0 +1,56 @@
+# Tickets digitales y catálogo por sucursal
+
+## Qué se puede obtener hoy
+
+| Fuente | Acceso que consta en su documentación | ¿El código impreso da el desglose? |
+| --- | --- | --- |
+| Mercadona | [Correo o plataforma tras activar el servicio][mercadona]. El [portal de clientes][mercfact] permite solicitar facturas después de registrarse y aportar datos de la compra. | No se ha encontrado un acceso público documentado desde el código del papel. |
+| Dia | [«Mi cuenta» en la app o en su web][dia], para compras físicas y online. | No se ha encontrado un enlace público documentado que devuelva los artículos. |
+| Carrefour | [Papel Zero en Mi Carrefour][carrefour], dentro de Mi cuenta. La [app][carapp] también anuncia un QR para identificarse y pagar en caja. | El QR de pago no es una vía documentada para obtener el desglose de un ticket. |
+| AEAT | [QR fiscal para cotejo o remisión][aeat], según el sistema de facturación. | Contiene NIF del emisor, serie/número, fecha e importe total, no las líneas de compra. Véase el [art. 21 de la Orden HAC/1177/2024][qrboe]. |
+
+La [factura simplificada][boe] identifica el tipo de bienes, pero no garantiza
+la marca, el GTIN ni un identificador de sucursal. Una factura ordinaria describe
+las operaciones e incluye el precio unitario sin impuesto; tampoco garantiza
+el GTIN. Un código de barras impreso en el ticket puede identificar el documento,
+no necesariamente un producto. No se ha verificado una API pública de descarga
+para estos retailers, ni autorización para automatizar las sesiones privadas.
+
+## Orden de trabajo propuesto
+
+1. Si la persona ya tiene el PDF o el documento digital, estudiar una importación
+   del archivo que decide aportar. Mantener el original privado y separar el
+   texto, el importe y los identificadores que realmente constan en él.
+2. Para fotos, clasificar los códigos sin abrirlos ni registrar los secretos que
+   puedan contener. Solo plantear una descarga si existe una vía del comercio
+   documentada y permitida para ese uso. No usar enlaces desconocidos ni
+   automatizar accesos a cuentas personales de los comercios.
+3. Si falta una fuente digital verificable, usar OCR. El texto reconocido es
+   una pista, no un precio confirmado ni una identificación inequívoca.
+
+## Cómo crece el catálogo de una tienda
+
+Una línea confirmada añade una observación para `(sucursal, producto)` con la
+fecha, procedencia y confianza de entonces. Un ticket acreditado, una
+observación de [Open Prices][openprices] y un aviso de usuario no tienen el
+mismo grado de prueba. Mantener sus referencias y tipos separados, sin publicar
+la foto original ni los datos de pago. El catálogo muestra lo observado y su
+fecha; un producto sin observaciones no está necesariamente agotado.
+
+Para una línea ambigua, priorizar los productos ya observados en esa sucursal.
+Guardar cada equivalencia confirmada para sugerirla la próxima vez. El diseño
+futuro de elección es deslizar entre candidatos, con opción de saltar o escanear
+el GTIN del envase para buscarlo en [Open Food Facts][off]. Las pantallas
+actuales no cambian por esta propuesta. Todavía no se ha implementado ni el
+selector ni la importación de tickets digitales.
+
+[mercadona]: https://privacyapps.mercadona.com/CondicionesTicketDigital.pdf
+[mercfact]: https://www.portalcliente.mercadona.es/pclie/web/op.htm?fwk.locale=es_ES&operation=pclie.flow.inicio
+[dia]: https://diacorporate.com/ticket-papel-cero-el-compromiso-dia-con-el-medioambiente/
+[carrefour]: https://www.carrefour.es/clubcarrefour/app-mi-carrefour/papel-cero/
+[carapp]: https://www.carrefour.es/clubcarrefour/app-mi-carrefour/
+[aeat]: https://sede.agenciatributaria.gob.es/Sede/iva/sistemas-informaticos-facturacion-verifactu/informacion-tecnica/caracteristicas-qr-especificaciones-servicio-cotejo-factura.html
+[qrboe]: https://www.boe.es/buscar/pdf/2024/BOE-A-2024-22138-consolidado.pdf
+[boe]: https://www.boe.es/buscar/pdf/2012/BOE-A-2012-14696-consolidado.pdf
+[openprices]: https://prices.openfoodfacts.org/about
+[off]: https://world.openfoodfacts.org/data

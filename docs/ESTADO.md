@@ -29,6 +29,10 @@
 
 ## Ideas para más adelante
 
+- [Tickets digitales y catálogo por sucursal](TICKETS_DIGITALES.md): probar
+  documentos aportados por la persona, guardar evidencia fechada y presentar
+  candidatos deslizando solo cuando haya que desambiguar.
+
 - Una pestaña de valoración de productos con relación calidad-precio por un
   lado e información nutricional por otro. Evaluar Nutri-Score y otros datos
   de Open Food Facts con su procedencia y disponibilidad. No está implementada.
