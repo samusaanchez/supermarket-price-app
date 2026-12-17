@@ -8,6 +8,14 @@ const REFERENCED_AMOUNT = /\b\d+[.,]\d{2}(?!\d)/g;
 const TERMINAL_PRICE = /\s([+\-−]?\s*\d{1,4}[.,]\d{2})\s*(?:€|EUR)?$/i;
 const QUANTITY = /^\d+[.)]?\s+(?:[x×]\s+)?(?=[\p{L}])/u;
 const UNIT_ONLY = /^\d+(?:[.,]\d+)?\s*(?:kg|g|l|ml|ud(?:s)?)\s*[x×@]/i;
+const RATE_AFTER_AMOUNT = /(?:€|EUR)?\s*\/\s*(?:kg|g|l|ml|uds?)\.?$/i;
+const RATE_SLASH_AT_END = /\/\s*(?:kg|g|l|ml|uds?)\.?$/i;
+const RATE_WORD_BEFORE = /\b(?:PRECIO(?: POR)?|POR)\s+(?:KG|G|L|ML|UDS?)\.?$/i;
+const RATE_MULTIPLIER = /(?:^|\s)\d+(?:[.,]\d+)?\s*(?:kg|g|l|ml|uds?)?\s*[x×@]$/i;
+const AMOUNT_BEFORE_RATE = /\b\d{1,4}[.,]\d{2}\s*(?:€|EUR)?\s*$/i;
+const QUANTITY_SUFFIX = /(?:^|\s)[x×]\s*\d+$/i;
+const BROKEN_DECIMAL = /(?:^|\s)(?:\d{1,4}[:;]\d{2}|[Il]\d{0,3}[.,]\d{2}|\d{1,4}[.,]\d[Oo])\s*(?:€|EUR)?$/;
+const UNCLEAR_PRICE_WITH_CURRENCY = /(?:^|\s)(?:\d{1,4}\s+\d{2}|\d{2,6})\s*(?:€|EUR)$/i;
 const CHAINS = [
   'Mercadona', 'Lidl', 'Carrefour', 'Consum', 'Alcampo', 'Aldi', 'Ahorramas', 'BM Supermercados',
   'Eroski', 'Hipercor', 'Supercor', 'Spar', 'Coviran', 'Froiz',
@@ -27,7 +35,9 @@ function analizarLineas(textoCrudo) {
     const normalized = normalize(line);
     const amounts = line.match(REFERENCED_AMOUNT) ?? [];
     function omit(motivo) {
-      if (amounts.length) omitidas.push({ linea: indice + 1, motivo });
+      if (amounts.length || BROKEN_DECIMAL.test(line) || UNCLEAR_PRICE_WITH_CURRENCY.test(line)) {
+        omitidas.push({ linea: indice + 1, motivo });
+      }
     }
     if (SAVINGS_LINE.test(normalized) || DISCOUNT.test(normalized)) {
       omit('descuento');
@@ -37,7 +47,7 @@ function analizarLineas(textoCrudo) {
       omit('pago_impuesto_o_cabecera');
       continue;
     }
-    if (UNIT_ONLY.test(line)) {
+    if (UNIT_ONLY.test(line) || RATE_AFTER_AMOUNT.test(line)) {
       omit('detalle_de_unidad');
       continue;
     }
@@ -52,6 +62,12 @@ function analizarLineas(textoCrudo) {
       continue;
     }
     const prefix = line.slice(0, found.index);
+    const rate = RATE_SLASH_AT_END.exec(prefix);
+    if (RATE_WORD_BEFORE.test(normalize(prefix)) || RATE_MULTIPLIER.test(prefix) ||
+        (rate && !AMOUNT_BEFORE_RATE.test(prefix.slice(0, rate.index)))) {
+      omit('detalle_de_unidad');
+      continue;
+    }
     const texto = prefix.replace(QUANTITY, '').trim();
     if (!/\p{L}{2}/u.test(texto) || DISCOUNT.test(normalize(texto))) {
       omit('sin_nombre_de_producto');
@@ -62,7 +78,8 @@ function analizarLineas(textoCrudo) {
     if (Number(quantity) > 1) motivos.push('varias_unidades');
     if (WEIGHT_DETAIL.test(prefix)) motivos.push('peso');
     if (amounts.length > 1) motivos.push('varios_importes');
-    if (OFFER_DETAIL.test(normalize(prefix))) motivos.push('oferta_o_unidades');
+    if (rate) motivos.push('precio_de_referencia');
+    if (OFFER_DETAIL.test(normalize(prefix)) || QUANTITY_SUFFIX.test(prefix)) motivos.push('oferta_o_unidades');
     if (motivos.length) dudas.push({ indice: lineas.length, motivos });
     // These are read amounts. Do not infer unit prices, discounts or conversions.
     lineas.push({ texto, precio });
