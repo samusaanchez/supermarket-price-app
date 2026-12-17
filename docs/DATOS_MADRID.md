@@ -147,7 +147,7 @@ confianza disponible cuando se confirmó el dato; no se propagan por cadena.
 | Censo | Comprobación exterior | Decisión del piloto |
 | --- | --- | --- |
 | Lidl, Tirso de Molina 16 (dos IDs) | [Una ficha oficial en el 16][lidl-tirso]. | Un solo local anunciado; no elegir un ID por orden. |
-| Ahorramas, José del Hierro 55 y 57 | [Una ficha oficial para el 55–57][ah-hierro]. | Tratar como un establecimiento; elegir registro y acceso al revisar. |
+| Ahorramas, José del Hierro 55 y 57 | [Una ficha oficial para el 55–57][ah-hierro]. | Una ficha comercial para dos portales; ambos registros censales quedan pendientes de correspondencia. |
 | Carrefour, Conde de Peñalver 15 y 17 | [La ficha de Carrefour Market sitúa el local en el 15][car-penalver]. | El 15 tiene respaldo; no cargar el 17 como segundo local. |
 | Ahorramas, Víctor Manuel III 9 y 11 A | [Ahorramas publica el 11][ah-victor]. | El 11 y el 11 A son portales distintos; ambos registros censales quedan pendientes de correspondencia. |
 | Mercadona, Pintor Juan Gris 3 y San Germán 6 | [Mercadona indica el 3][merc-gris]; [Alimarket describe la esquina con San Germán 6][ali-gris]. | No duplicar esa esquina. |
@@ -163,6 +163,15 @@ La [ficha de Lidl][lidl-tirso] corrobora la dirección, pero no identifica cuál
 de los dos registros censales corresponde a la tienda anunciada. Mantener
 ambos pendientes de esa correspondencia: no elegir por orden, fusionar ni
 cargar dos tiendas por compartir el portal.
+
+**Ahorramas, José del Hierro, contraste del 17/12/2026.** Las cargas
+censales del [9][actividades-nov26] y [16 de diciembre][actividades] conservan
+un local en el 55 y otro en el 57. Cada uno mantiene su propio portal, sin
+letra, para edificio y acceso de tipo «Puerta Calle». El [callejero
+oficial][callejero-portales] distingue el 55 y el 57. La [ficha de
+Ahorramas][ah-hierro] anuncia una tienda en el 55–57, pero no identifica un
+registro censal ni un acceso principal. Mantener ambos pendientes: no elegir
+uno, fusionar registros ni deducir una segunda tienda o un cierre.
 
 **Ahorramas, Víctor Manuel III, contraste del 17/12/2026.** Las cargas
 censales del [9][actividades-nov26] y [16 de diciembre][actividades] conservan
