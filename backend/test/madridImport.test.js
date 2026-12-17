@@ -1,0 +1,59 @@
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const { Client } = require('pg');
+const { importStores } = require('../scripts/importMadridStores');
+
+const SOURCE = 'https://datos.madrid.es/dataset/200085-0-censo-locales/resource/200085-5-censo-locales';
+const proof = (id_local) => ({ id_local, aprobado: true, evidencia_url: 'https://www.lidl.es/s/es-ES/tiendas/madrid/' });
+const candidate = (id_local, lat, lng) => ({ id_local, lat, lng, cadena: 'Lidl', direccion: `Calle Ficticia ${id_local}` });
+const input = (...sucursales) => ({ fuente: SOURCE, crs_destino: 'EPSG:4326', fechas_carga: ['16/12/2026'], sucursales });
+
+const DB = process.env.MADRID_IMPORT_TEST_DB;
+
+test('Madrid import requires explicit review and official source for the same chain', async () => {
+  const row = candidate('9001', 40.4, -3.7);
+  const client = { query: () => { throw new Error('SQL should not run'); } };
+  await assert.rejects(importStores(client, input(row), [{ ...proof('9001'), aprobado: false }]), /aprobado/);
+  await assert.rejects(importStores(client, input(row), [{ ...proof('9001'), evidencia_url: 'https://www.dia.es' }]), /dominio oficial/);
+});
+
+test('Madrid pilot is read-only by default, idempotent, and preserves existing stores', {
+  skip: !DB && 'Configura MADRID_IMPORT_TEST_DB con un PostgreSQL de pruebas',
+}, async (t) => {
+  const client = new Client({ connectionString: DB });
+  await client.connect();
+  t.after(() => client.end());
+  await client.query(`CREATE TEMP TABLE supermercados (
+      id SERIAL PRIMARY KEY, nombre text, cadena text, lat decimal, lng decimal, direccion text,
+      activo boolean NOT NULL
+    );
+    CREATE TEMP TABLE supermercado_fuentes (
+      fuente text, identificador text, supermercado_id int NOT NULL REFERENCES supermercados,
+      fuente_url text, evidencia_url text, observado_el date,
+      PRIMARY KEY (fuente, identificador), UNIQUE (fuente, supermercado_id)
+    );
+    SET search_path TO pg_temp, pg_catalog;
+    INSERT INTO supermercados (nombre,cadena,lat,lng,direccion,activo)
+      VALUES ('No modificar','Lidl',40.41,-3.71,'Aportación existente',true);`);
+
+  const preview = input(candidate('9001', 40.4, -3.7), candidate('9002', 40.41002, -3.71002),
+    candidate('9003', 40.42002, -3.72002), candidate('9004', 40.42003, -3.72003));
+  const reviews = ['9001', '9002', '9003', '9004'].map(proof);
+  const dry = await importStores(client, preview, reviews);
+  assert.equal(dry.simulation, true);
+  assert.deepEqual(dry.decisions.map((v) => v.estado), ['se_insertaria_inactivo', 'revision_por_proximidad', 'revision_por_proximidad', 'revision_por_proximidad']);
+  assert.equal((await client.query('SELECT count(*)::int AS n FROM supermercados')).rows[0].n, 1);
+  const first = await importStores(client, preview, reviews, { apply: true });
+  assert.equal(first.decisions[0].estado, 'insertado_inactivo');
+  assert.equal(first.decisions[1].estado, 'revision_por_proximidad');
+  assert.equal(first.decisions[2].estado, 'revision_por_proximidad');
+  assert.equal(first.decisions[3].estado, 'revision_por_proximidad');
+  const second = await importStores(client, preview, reviews, { apply: true });
+  assert.equal(second.decisions[0].estado, 'ya_vinculado');
+  assert.equal(second.decisions[0].supermercado_id, first.decisions[0].supermercado_id);
+  assert.deepEqual((await client.query('SELECT nombre, activo FROM supermercados ORDER BY id')).rows, [
+    { nombre: 'No modificar', activo: true },
+    { nombre: 'Lidl · Calle Ficticia 9001', activo: false },
+  ]);
+  assert.equal((await client.query('SELECT count(*)::int AS n FROM supermercado_fuentes')).rows[0].n, 1);
+});
