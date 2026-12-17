@@ -4,7 +4,7 @@ const path = require('node:path');
 const os = require('node:os');
 const { spawnSync } = require('node:child_process');
 const { test } = require('node:test');
-const { preview } = require('../scripts/previewDigitalReceipt');
+const { preview, previewScanned } = require('../scripts/previewDigitalReceipt');
 
 const fixture = path.join(__dirname, 'ticket-digital-synthetic.pdf');
 const available = ['pdfinfo', 'pdftotext'].every((command) => spawnSync(command, ['-v']).status === 0);
@@ -61,4 +61,24 @@ test('private PDF preview requests OCR if no text and rejects more than five pag
   await fs.writeFile(long, emptyPdf(6));
   assert.equal(preview(blank).status, 'needs_ocr');
   assert.throws(() => preview(long), /entre 1 y 5 páginas/);
+});
+
+
+test('scanned PDF OCR is opt-in, bounded, and prints no provisional lines', {
+  skip: (!available || spawnSync('pdftoppm', ['-v']).status !== 0) && 'Install Poppler for scanned PDF OCR',
+  timeout: 15000,
+}, async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'receipt-scan-page-limit-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const scanned = path.join(__dirname, 'ticket-digital-scanned-synthetic.pdf');
+  const beyond = path.join(dir, 'three-pages.pdf');
+  await fs.writeFile(beyond, emptyPdf(3));
+  assert.equal(preview(scanned).status, 'needs_ocr');
+  assert.deepEqual(await previewScanned(scanned), {
+    source: 'pdf_local_ocr', status: 'review_required', pages: 1, suggested_items: 2, saved: false, ocr: 'completed',
+  });
+  assert.deepEqual(await previewScanned(beyond), {
+    source: 'pdf_local', status: 'needs_ocr', pages: 3, suggested_items: 0, saved: false, ocr: 'page_limit',
+  });
+  assert.deepEqual(await previewScanned(fixture), preview(fixture));
 });
