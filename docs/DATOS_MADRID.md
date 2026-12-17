@@ -154,18 +154,28 @@ confianza disponible cuando se confirmó el dato; no se propagan por cadena.
 | Dia, Oña 119 y 123 | [Dia publica el 123][dia-ona]. | El 123 tiene respaldo; dejar el 119 pendiente. |
 | Alcampo, Paseo de la Esperanza 45 | La [ficha oficial de Alcampo][alcampo] indica 51. | Mantener fuera hasta comprobar el acceso y la correspondencia; no sustituir números a ciegas. |
 
+**Lidl, Plaza de Tirso de Molina 16, contraste del 17/12/2026.** Las
+cargas censales del [9][actividades-nov26] y [16 de diciembre][actividades]
+mantienen dos locales con el mismo número de policía de edificio y acceso,
+que coincide con el del [callejero oficial][callejero-portales]. Los locales
+tienen distintos secuenciales censales y sus puntos están separados 16,3 m.
+La [ficha de Lidl][lidl-tirso] corrobora la dirección, pero no identifica cuál
+de los dos registros censales corresponde a la tienda anunciada. Mantener
+ambos pendientes de esa correspondencia: no elegir por orden, fusionar ni
+cargar dos tiendas por compartir el portal.
+
 **Alcampo, Paseo de la Esperanza, contraste del 17/12/2026.** El [histórico
 con carga del 09/12/2026][actividades-nov26] y el [vigente con carga del
 16/12/2026][actividades] coinciden: el mismo local censal tiene el 45 como
 número de edificio y de acceso, con tipo «Puerta Calle». El [callejero de
-direcciones vigentes][alcampo-portales] asigna identificadores distintos al
+direcciones vigentes][callejero-portales] asigna identificadores distintos al
 45 y al 51, sin sufijo, en la misma vía. La [ficha oficial de Alcampo][alcampo]
 y la [ficha sectorial de Alimarket][alcampo-alimarket] publican el 51. Ninguna
 de esas fichas vincula los dos portales. Mantener pendiente: no escoger un
 acceso, crear una segunda sucursal ni aplicar una sustitución de número por
 proximidad.
 
-[alcampo-portales]: https://datos.madrid.es/dataset/213605-0-callejero-oficial-madrid/resource/213605-4-callejero-oficial-madrid-csv
+[callejero-portales]: https://datos.madrid.es/dataset/213605-0-callejero-oficial-madrid/resource/213605-4-callejero-oficial-madrid-csv
 [alcampo-alimarket]: https://www.alimarket.es/establecimiento_pdf/390747-2024-2243992/alcampo-supermercado
 
 Por cercanía no se demuestra una baja ni la inexistencia de otro local. Las
