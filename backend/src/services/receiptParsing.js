@@ -1,5 +1,10 @@
 const NON_PRODUCT = /\b(TOTAL|SUBTOTAL|IVA|BASE IMPONIBLE|CUOTA|TARJETA|BANCARIA|FACTURA|SIMPLIFICADA|TELEFONO|VISA|DEBIT|MASTERCARD|IMPORTE|CAMBIO|ENTREGA|EFECTIVO|CONTACTLESS|VERIFICAD|AUT|ARC|ATC)\b/i;
 const DISCOUNT = /^(?:DESCUENTO|DTO\.?|CUPON|AHORRO|PROMOCION)\b/i;
+const PAYMENT_LINE = /^(?:A PAGAR|PAGADO|PAGO CON|BIZUM|SU VUELTA|DEVOLUCION|SALDO|PUNTOS|N[.º°]? ARTICULOS)\b/i;
+const SAVINGS_LINE = /^(?:HA AHORRADO|VALE DESCUENTO)\b/i;
+const WEIGHT_DETAIL = /\b\d+(?:[.,]\d+)?\s*(?:kg|g)\b/i;
+const OFFER_DETAIL = /\b(?:DTO|OFERTA|PROMOCION|\d+[aª]?\s+UNIDAD|\d+\s*[x×]\s*\d+)\b/i;
+const REFERENCED_AMOUNT = /\b\d+[.,]\d{2}(?!\d)/g;
 const TERMINAL_PRICE = /\s([+\-−]?\s*\d{1,4}[.,]\d{2})\s*(?:€|EUR)?$/i;
 const QUANTITY = /^\d+[.)]?\s+(?:[x×]\s+)?(?=[\p{L}])/u;
 const UNIT_ONLY = /^\d+(?:[.,]\d+)?\s*(?:kg|g|l|ml|ud(?:s)?)\s*[x×@]/i;
@@ -12,21 +17,61 @@ function normalize(value) {
   return value.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase();
 }
 
-function parsearLineas(textoCrudo) {
+function analizarLineas(textoCrudo) {
   const lineas = [];
-  for (const raw of textoCrudo.split('\n')) {
+  const dudas = [];
+  const omitidas = [];
+  for (const [indice, raw] of textoCrudo.split('\n').entries()) {
     const line = raw.trim().replace(/\s+/g, ' ');
-    if (NON_PRODUCT.test(normalize(line)) || /^\d+\s*%/.test(line) || UNIT_ONLY.test(line)) continue;
+    if (!line) continue;
+    const normalized = normalize(line);
+    const amounts = line.match(REFERENCED_AMOUNT) ?? [];
+    function omit(motivo) {
+      if (amounts.length) omitidas.push({ linea: indice + 1, motivo });
+    }
+    if (SAVINGS_LINE.test(normalized) || DISCOUNT.test(normalized)) {
+      omit('descuento');
+      continue;
+    }
+    if (PAYMENT_LINE.test(normalized) || NON_PRODUCT.test(normalized) || /^\d+\s*%/.test(line)) {
+      omit('pago_impuesto_o_cabecera');
+      continue;
+    }
+    if (UNIT_ONLY.test(line)) {
+      omit('detalle_de_unidad');
+      continue;
+    }
     const found = TERMINAL_PRICE.exec(line);
-    if (!found) continue;
+    if (!found) {
+      omit('importe_final_no_claro');
+      continue;
+    }
     const precio = Number(found[1].replace(/\s+/g, '').replace('−', '-').replace(',', '.'));
-    if (!(precio > 0)) continue;
-    const texto = line.slice(0, found.index).replace(QUANTITY, '').trim();
-    if (!/\p{L}{2}/u.test(texto) || DISCOUNT.test(normalize(texto))) continue;
-    // OCR suggestions are not confirmed prices. Do not infer offer or unit-price math.
+    if (!(precio > 0)) {
+      omit('importe_no_positivo');
+      continue;
+    }
+    const prefix = line.slice(0, found.index);
+    const texto = prefix.replace(QUANTITY, '').trim();
+    if (!/\p{L}{2}/u.test(texto) || DISCOUNT.test(normalize(texto))) {
+      omit('sin_nombre_de_producto');
+      continue;
+    }
+    const motivos = [];
+    const quantity = prefix.match(QUANTITY)?.[0].match(/^\d+/)?.[0];
+    if (Number(quantity) > 1) motivos.push('varias_unidades');
+    if (WEIGHT_DETAIL.test(prefix)) motivos.push('peso');
+    if (amounts.length > 1) motivos.push('varios_importes');
+    if (OFFER_DETAIL.test(normalize(prefix))) motivos.push('oferta_o_unidades');
+    if (motivos.length) dudas.push({ indice: lineas.length, motivos });
+    // These are read amounts. Do not infer unit prices, discounts or conversions.
     lineas.push({ texto, precio });
   }
-  return lineas;
+  return { lineas, revision: { dudas, omitidas } };
+}
+
+function parsearLineas(textoCrudo) {
+  return analizarLineas(textoCrudo).lineas;
 }
 
 function findDate(text) {
@@ -50,4 +95,4 @@ function parsearCabecera(textoCrudo) {
   return { cadena, direccion, fecha: findDate(textoCrudo) };
 }
 
-module.exports = { parsearLineas, parsearCabecera };
+module.exports = { analizarLineas, parsearLineas, parsearCabecera };
