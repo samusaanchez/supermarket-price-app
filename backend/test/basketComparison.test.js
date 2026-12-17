@@ -16,7 +16,7 @@ test('basket comparison ranks coverage before price and never substitutes anothe
   await client.connect();
   t.after(() => client.end());
   await client.query(`
-    CREATE TEMP TABLE listas_compra (id uuid, usuario_id uuid, nombre text);
+    CREATE TEMP TABLE listas_compra (id uuid, usuario_id uuid, nombre text, updated_at timestamptz);
     CREATE TEMP TABLE lista_items (id uuid, lista_id uuid, producto_id uuid, cantidad int, created_at timestamptz);
     CREATE TEMP TABLE productos (id uuid, nombre text, marca text, tamano text, presentacion text, variante text, cantidad_valor numeric, cantidad_unidad text);
     CREATE TEMP TABLE supermercados (id int, nombre text, cadena text, activo boolean);
@@ -31,15 +31,16 @@ test('basket comparison ranks coverage before price and never substitutes anothe
   const listId = randomUUID();
   const otherListId = randomUUID();
   const emptyListId = randomUUID();
+  const itemA = randomUUID();
   const productA = randomUUID();
   const productB = randomUUID();
-  await client.query(`INSERT INTO listas_compra VALUES ($1,$2,'Cesta ficticia'), ($3,$2,'Vacía'), ($4,$5,'Otra cesta ficticia')`,
+  await client.query(`INSERT INTO listas_compra (id,usuario_id,nombre) VALUES ($1,$2,'Cesta ficticia'), ($3,$2,'Vacía'), ($4,$5,'Otra cesta ficticia')`,
     [listId, owner, emptyListId, otherListId, otherOwner]);
   await client.query(`INSERT INTO productos (id,nombre,marca,tamano)
     VALUES ($1,'Yogur natural','Marca ficticia','125 g'), ($2,'Yogur natural','Marca ficticia','500 g')`, [productA, productB]);
   await client.query(`INSERT INTO lista_items VALUES
     ($1,$2,$3,3,'2026-12-01'), ($4,$2,$5,2,'2026-12-02'), ($6,$7,$3,5,'2026-12-01')`,
-    [randomUUID(), listId, productA, randomUUID(), productB, randomUUID(), otherListId]);
+    [itemA, listId, productA, randomUUID(), productB, randomUUID(), otherListId]);
   await client.query(`INSERT INTO precios VALUES ($1,1,0.10,'2026-12-10T12:00:00Z'), ($2,1,1.25,'2026-12-11'),
     ($1,2,0.20,'2026-12-12T12:00:00Z'), ($2,2,0.99,'2026-12-13'), ($1,4,0.01,'2026-12-11'), ($2,4,0.01,'2026-12-11')`, [productA, productB]);
   const server = app.listen(0, '127.0.0.1');
@@ -142,6 +143,35 @@ test('basket comparison ranks coverage before price and never substitutes anothe
   response = await compare(listId);
   assert.equal(response.status, 200);
   assert.deepEqual(totalsForPair(await response.json()), [[2, 1, '0.29'], [1, 1, '0.30']]);
+
+  // A fresh comparison after removing A excludes A from both branches, even
+  // where its price still exists in the catalogue, and may reorder branches.
+  await client.query('DELETE FROM precios WHERE supermercado_id IN (1, 2)');
+  await client.query(`INSERT INTO precios VALUES
+    ($1,1,1.00,'2026-12-12'), ($2,1,3.00,'2026-12-12'), ($2,2,1.50,'2026-12-13')`, [productA, productB]);
+  const beforeDelete = await compare(listId);
+  assert.equal(beforeDelete.status, 200);
+  const beforeDeleteBody = await beforeDelete.json();
+  assert.equal(beforeDeleteBody.items_count, 2);
+  assert.deepEqual(totalsForPair(beforeDeleteBody), [[1, 2, '10.00'], [2, 1, '4.50']]);
+  const remove = (user) => fetch(`${root}/${listId}/items/${itemA}`, {
+    method: 'DELETE', headers: { Authorization: `Bearer ${signAccessToken(user)}` },
+  });
+  assert.equal((await remove(otherOwner)).status, 404);
+  const removed = await remove(owner);
+  assert.equal(removed.status, 204);
+  assert.equal(removed.headers.get('cache-control'), 'no-store');
+  const afterDelete = await compare(listId);
+  assert.equal(afterDelete.status, 200);
+  assert.equal(afterDelete.headers.get('cache-control'), 'no-store');
+  const afterDeleteBody = await afterDelete.json();
+  assert.equal(afterDeleteBody.items_count, 1);
+  assert.deepEqual(totalsForPair(afterDeleteBody), [[2, 1, '4.50'], [1, 1, '9.00']]);
+  assert.ok(afterDeleteBody.supermercados.every((branch) => branch.productos_totales === 1 &&
+    branch.items.length === 1 && branch.items[0].producto_id === productB && branch.items[0].cantidad === 3));
+  assert.equal((await client.query('SELECT precio FROM precios WHERE producto_id = $1 AND supermercado_id = 1', [productA])).rows[0].precio, '1.00');
+  assert.equal((await client.query('SELECT cantidad FROM lista_items WHERE lista_id = $1 AND producto_id = $2', [otherListId, productA])).rows[0].cantidad, 5);
+
 
 
 
