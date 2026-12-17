@@ -138,6 +138,10 @@ const MERCHANT_TAIL = '(?: SUPERMERCADOS?)?(?: S[ ]?A[ ]?U?| S[ ]?L[ ]?U?)?';
 const STREET = /^(?:C\s*\/\s*|(?:CALLE|AVDA|AV|AVENIDA|PLAZA|PZA|PASEO|CTRA|CARRETERA|RONDA)\.?\s+)\p{L}/u;
 const HOUSE_NUMBER = /(?:^|\s)\d{1,4}(?:\s*[A-Z])?(?=\s|[,.)]|$)/;
 
+// A separated portal suffix makes even an exact bare-number match unsafe.
+const BARE_HOUSE_NUMBER_AT_END = /(?:^|\s)\d{1,4}[.,]?$/;
+const POSSIBLE_PORTAL_SUFFIX = /^(?:[A-Z]|BIS|DUPLICADO)\.?(?:\s*,?\s+\d{5}\s+[A-Z]{3,}\b.*)?$/;
+
 function findChain(lines) {
   const brands = new Set();
   for (const value of lines) {
@@ -166,8 +170,11 @@ function parsearCabecera(textoCrudo, now = new Date()) {
   if (addresses.size === 1) {
     const [streetAt] = addresses.values();
     const after = streetAt + 1;
-    const zip = /^\d{5}\s+[A-Z]{3,}\b/.test(plain[after] ?? '') ? header[after] : null;
-    direccion = [header[streetAt], zip].filter(Boolean).join(', ');
+    const nextLine = plain[after] ?? '';
+    if (!BARE_HOUSE_NUMBER_AT_END.test(plain[streetAt]) || !POSSIBLE_PORTAL_SUFFIX.test(nextLine)) {
+      const zip = /^\d{5}\s+[A-Z]{3,}\b/.test(nextLine) ? header[after] : null;
+      direccion = [header[streetAt], zip].filter(Boolean).join(', ');
+    }
   }
   return { cadena: findChain(plain), direccion, fecha: findDate(header, calendarDay(now)) };
 }
