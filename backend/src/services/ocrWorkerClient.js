@@ -20,8 +20,13 @@ async function recognizeReceipt(filePath, { timeoutMs = OCR_TIMEOUT_MS, beforeSt
     throw failure;
   }
   beforeStart?.();
+  return runWorker(filePath, langPath, timeoutMs);
+}
+
+async function runWorker(input, langPath, timeoutMs) {
   try {
-    const { stdout } = await exec(process.execPath, ['--max-old-space-size=256', WORKER_PATH, filePath, langPath], {
+    const bytes = Buffer.isBuffer(input);
+    const job = exec(process.execPath, ['--max-old-space-size=256', WORKER_PATH, bytes ? '--stdin' : input, langPath], {
       timeout: timeoutMs,
       killSignal: 'SIGKILL',
       maxBuffer: 256 * 1024,
@@ -34,7 +39,11 @@ async function recognizeReceipt(filePath, { timeoutMs = OCR_TIMEOUT_MS, beforeSt
         HOME: process.env.HOME,
       },
     });
-    return stdout;
+    if (bytes) {
+      job.child.stdin.on('error', () => {}); // execFile reports the child failure or timeout.
+      job.child.stdin.end(input);
+    }
+    return (await job).stdout;
   } catch (error) {
     const failure = new Error('No se completó la lectura del ticket');
     failure.code = error.killed && error.signal === 'SIGKILL' ? 'OCR_TIEMPO_AGOTADO' : 'ERROR_OCR';
@@ -42,4 +51,16 @@ async function recognizeReceipt(filePath, { timeoutMs = OCR_TIMEOUT_MS, beforeSt
   }
 }
 
-module.exports = { recognizeReceipt };
+async function recognizeReceiptBuffer(png, { timeoutMs = OCR_TIMEOUT_MS } = {}) {
+  if (!Buffer.isBuffer(png) || png.length > 4 * 1024 * 1024 || png.length < 33 ||
+      !png.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) ||
+      png.readUInt32BE(16) === 0 || png.readUInt32BE(16) > 1600 ||
+      png.readUInt32BE(20) === 0 || png.readUInt32BE(20) > 1600) {
+    const error = new Error('La imagen del PDF excede los límites de OCR');
+    error.code = 'OCR_IMAGEN_INVALIDA';
+    throw error;
+  }
+  return runWorker(png, await resolveOcrLanguage(), timeoutMs);
+}
+
+module.exports = { recognizeReceipt, recognizeReceiptBuffer };
