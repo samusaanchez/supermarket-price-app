@@ -26,6 +26,26 @@ La conversión usa [el sistema de coordenadas del Geoportal][crs]: EPSG:25830
 (UTM en metros) a EPSG:4326 (latitud y longitud). El filtro de extensión del mapa
 es una comprobación básica, no una prueba de pertenencia al municipio.
 
+## Comparar dos cargas del censo
+
+Guarda localmente dos salidas de `prepare_madrid_import.py --include-candidates`,
+cada una con una única fecha censal. Desde la raíz del repositorio:
+
+```bash
+node backend/scripts/compareMadridSnapshots.js anterior.json nueva.json
+```
+
+El informe compara por `id_local`, comprueba ambos CRS y exige que los conteos
+por cadena y el total cuadren con las filas. Señala una cadena ausente o una
+caída total de al menos el 20 % cuando la primera carga tiene 10 o más locales.
+Son alertas de revisión, no una prueba de que una descarga esté completa ni de
+que haya cerrado una tienda. Revisa el alcance, los filtros y la descarga antes
+de interpretar ausencias. Los cambios de cadena, dirección o posición de más
+de 15 metros también quedan para revisión. Solo devuelve conteos por defecto;
+`--include-details` añade IDs y motivos, sin direcciones ni coordenadas. No
+consulta la red ni modifica la base. El comparador se ha probado con cargas
+sintéticas; no se ha comparado un par de cargas oficiales.
+
 ## Primera pasada
 
 Carga municipal del 16/12/2026: 534 candidatos de 9 cadenas con coordenadas
