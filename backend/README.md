@@ -1,66 +1,34 @@
-# Supermarket Price App
+# Backend
 
-App móvil de comparación de precios de supermercados alimentada por crowdsourcing.
-Los usuarios suben fotos de sus tickets, el sistema extrae productos y precios
-mediante OCR, y construye un catálogo de precios actualizado a diario con
-comparativas entre supermercados.
+API de la app del supermercado: Express, PostgreSQL y JWT. La interfaz HTTP
+usa el prefijo `/api/v1` y devuelve JSON, salvo las imágenes y las cargas
+multipart.
 
-Proyecto de aprendizaje personal. En desarrollo.
-
-## Estado
-
-- ✅ Setup del entorno (Flutter, Node, PostgreSQL)
-- ✅ Sistema de migraciones automáticas
-- ✅ Autenticación (registro, login, JWT, middleware)
-- ✅ Pantallas de login y registro en Flutter con persistencia de sesión
-- 🚧 Mapas y supermercados (siguiente)
-- ⏳ Catálogo de productos
-- ⏳ Subida de tickets + OCR
-- ⏳ Sistema de reputación
-- ⏳ Listas de compra con comparativas
-
-## Stack
-
-- **App:** Flutter + Dart
-- **Backend:** Node.js + Express
-- **Base de datos:** PostgreSQL
-- **Autenticación:** JWT (access + refresh tokens)
-- **Almacenamiento seguro en móvil:** flutter_secure_storage
-
-## Estructura
-SupermarketApp/
-├── mobile/ # App Flutter (iOS + Android + web)
-├── backend/ # API REST en Node.js
-└── docs/ # Documentación
-## Ejecutar en local
-
-### Requisitos
-
-- Flutter 3.44+
-- Node.js 18+
-- PostgreSQL 14+
-
-### Backend
+## Puesta en marcha
 
 ```bash
-cd backend
-npm install
+npm ci
 cp .env.example .env
-# Editar .env con la contraseña real de PostgreSQL
+# Rellena DATABASE_URL y JWT_SECRET en .env (nunca lo subas a GitHub).
 npm run migrate
 npm start
+curl http://localhost:3000/api/v1/ping
 ```
 
-La API queda disponible en `http://localhost:3000/api/v1`.
+Las migraciones requieren acceso a la base de datos PostgreSQL y a las
+extensiones `pg_trgm` y `unaccent`. Para generar un secreto aleatorio local
+puedes usar `openssl rand -hex 32`. Los tokens de acceso y de renovación tienen
+plazos separados, configurables en `.env`.
 
-### App
+## Tickets y precios
 
-```bash
-cd mobile
-flutter pub get
-flutter run -d chrome
-```
+1. `POST /tickets` guarda una imagen del campo multipart `foto`. Requiere sesión.
+2. `POST /tickets/:id/ocr` comprueba el propietario y usa Tesseract.js en español
+   para proponer líneas y datos de cabecera. Puede tardar más en el primer uso.
+3. `POST /tickets/emparejar` busca los productos del catálogo que encajan.
+4. `POST /tickets/:id/confirmar` escribe los precios después de la revisión.
 
-## Licencia
+Usa tickets sintéticos en desarrollo. Verifica la privacidad de las imágenes
+por propietario antes de abrir el servicio a usuarios.
 
-Todos los derechos reservados. Código no distribuido.
+Open Food Facts se consulta por código de barras. No interviene en el OCR.
