@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart'
@@ -17,9 +18,22 @@ class ApiException implements Exception {
 }
 
 class ApiClient {
-  ApiClient({http.Client? client}) : _client = client ?? http.Client();
+  ApiClient({http.Client? client, Duration? requestTimeout})
+    : _client = client ?? http.Client(),
+      _requestTimeout = requestTimeout ?? const Duration(seconds: 25);
+
+  static const refreshTimeout = Duration(seconds: 15);
+  static const uploadTimeout = Duration(seconds: 60);
+  static const ocrTimeout = Duration(seconds: 75);
+  static const _renewableAuthErrors = {
+    'TOKEN_FALTA',
+    'TOKEN_INVALIDO',
+    'TOKEN_TIPO_INVALIDO',
+  };
+  static final _errorCode = RegExp(r'^[A-Z0-9_]{1,64}$');
 
   final http.Client _client;
+  final Duration _requestTimeout;
   // Host del backend según dónde corra la app:
   //  - Web (Chrome): localhost.
   //  - Emulador Android: 10.0.2.2 apunta al PC anfitrión.
@@ -111,38 +125,79 @@ class ApiClient {
     return headers;
   }
 
-  Future<Map<String, dynamic>> _handleResponse(http.Response res) async {
-    final body = jsonDecode(res.body) as Map<String, dynamic>;
+  Map<String, dynamic>? _jsonResponse(http.Response res) {
+    try {
+      final value = jsonDecode(res.body);
+      return value is Map<String, dynamic> ? value : null;
+    } on FormatException {
+      return null;
+    }
+  }
 
-    if (res.statusCode >= 200 && res.statusCode < 300) {
+  ({String code, String message})? _serverError(Map<String, dynamic>? body) {
+    final error = body?['error'];
+    if (error is! Map<String, dynamic>) return null;
+    final code = error['code'];
+    final message = error['message'];
+    if (code is! String ||
+        !_errorCode.hasMatch(code) ||
+        message is! String ||
+        message.trim().isEmpty ||
+        message.length > 300) {
+      return null;
+    }
+    return (code: code, message: message);
+  }
+
+  Map<String, dynamic> _handleResponse(http.Response res) {
+    final body = _jsonResponse(res);
+    if (res.statusCode >= 200 && res.statusCode < 300 && body != null) {
       return body;
     }
-
-    final err = body['error'] as Map<String, dynamic>?;
+    final error = _serverError(body);
     throw ApiException(
       res.statusCode,
-      err?['code'] as String? ?? 'ERROR_DESCONOCIDO',
-      err?['message'] as String? ?? 'Error sin mensaje',
+      error?.code ?? 'RESPUESTA_NO_VALIDA',
+      error?.message ?? 'No se recibió una respuesta válida de la API.',
     );
+  }
+
+  Future<http.Response> _attempt(
+    Future<http.Response> Function() request,
+    Duration? timeout,
+  ) async {
+    try {
+      return await request().timeout(timeout ?? _requestTimeout);
+    } on TimeoutException {
+      throw ApiException(
+        0,
+        'TIEMPO_AGOTADO',
+        'No llegó respuesta a tiempo. Comprueba el estado antes de repetir.',
+      );
+    } on http.ClientException {
+      throw ApiException(0, 'ERROR_RED', 'No se pudo conectar con la API.');
+    }
   }
 
   Future<http.Response> _sendWithRetry(
     Future<http.Response> Function() request, {
     required bool auth,
+    Duration? timeout,
   }) async {
     final session = _session;
     final sentToken = _accessToken;
-    final res = await request();
+    final res = await _attempt(request, timeout);
     if (!auth) return res;
     _checkSession(session);
 
-    if (res.statusCode == 401) {
+    if (res.statusCode == 401 &&
+        _renewableAuthErrors.contains(_serverError(_jsonResponse(res))?.code)) {
       final newToken = _accessToken != null && _accessToken != sentToken
           ? _accessToken
           : await renewAccessToken();
       _checkSession(session);
       if (newToken != null) {
-        final retry = await request();
+        final retry = await _attempt(request, timeout);
         _checkSession(session);
         return retry;
       }
@@ -153,7 +208,10 @@ class ApiClient {
   Future<Map<String, dynamic>> _requestWithRetry(
     Future<http.Response> Function() request, {
     bool auth = false,
-  }) async => _handleResponse(await _sendWithRetry(request, auth: auth));
+    Duration? timeout,
+  }) async => _handleResponse(
+    await _sendWithRetry(request, auth: auth, timeout: timeout),
+  );
 
   // Build the URL from the ID instead of forwarding the token to a stored URL.
   Future<Uint8List> getTicketPhoto(String id) async {
@@ -177,6 +235,7 @@ class ApiClient {
     String path, {
     Map<String, dynamic>? body,
     bool auth = false,
+    Duration? timeout,
   }) async {
     return _requestWithRetry(
       () => _client.post(
@@ -185,6 +244,7 @@ class ApiClient {
         body: body == null ? null : jsonEncode(body),
       ),
       auth: auth,
+      timeout: timeout,
     );
   }
 
@@ -222,7 +282,7 @@ class ApiClient {
       return http.Response.fromStream(streamed);
     }
 
-    return _requestWithRetry(doRequest, auth: auth);
+    return _requestWithRetry(doRequest, auth: auth, timeout: uploadTimeout);
   }
 
   Future<Map<String, dynamic>> get(
@@ -263,6 +323,6 @@ class ApiClient {
       auth: auth,
     );
     if (res.statusCode == 204) return;
-    await _handleResponse(res);
+    _handleResponse(res);
   }
 }

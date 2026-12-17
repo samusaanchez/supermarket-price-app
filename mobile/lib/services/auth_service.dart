@@ -10,6 +10,13 @@ class AuthService {
 
   static const _kAccessToken = 'access_token';
   static const _kRefreshToken = 'refresh_token';
+  static const _invalidSession = {
+    'TOKEN_INVALIDO',
+    'TOKEN_TIPO_INVALIDO',
+    'TOKEN_FALTA',
+    'USUARIO_NO_EXISTE',
+    'SESION_CAMBIADA',
+  };
 
   AuthService(this._api, {FlutterSecureStorage? storage})
     : _storage = storage ?? const FlutterSecureStorage() {
@@ -82,7 +89,7 @@ class AuthService {
       final res = await _api.get('/auth/me', auth: true);
       return res['user'] as Map<String, dynamic>;
     } on ApiException catch (e) {
-      if (e.statusCode == 401) return null;
+      if (e.statusCode == 401 && _invalidSession.contains(e.code)) return null;
       rethrow;
     }
   }
@@ -102,6 +109,7 @@ class AuthService {
       final res = await _api.post(
         '/auth/refresh',
         body: {'refreshToken': refreshToken},
+        timeout: ApiClient.refreshTimeout,
       );
       final accessToken = res['accessToken'] as String;
       await _writeInOrder(() async {
@@ -111,7 +119,7 @@ class AuthService {
       });
       return _session == session ? accessToken : null;
     } on ApiException catch (e) {
-      if (e.statusCode == 401) {
+      if (e.statusCode == 401 && _invalidSession.contains(e.code)) {
         if (_session == session) {
           final clearing = logout();
           onSessionExpired?.call();

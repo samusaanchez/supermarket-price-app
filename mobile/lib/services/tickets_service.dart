@@ -60,7 +60,11 @@ class TicketsService {
 
   // OCR del ticket en el backend (Tesseract). Devuelve líneas + cabecera.
   Future<Map<String, dynamic>> ocr(String ticketId) async {
-    final res = await _api.post('/tickets/$ticketId/ocr', auth: true);
+    final res = await _api.post(
+      '/tickets/$ticketId/ocr',
+      auth: true,
+      timeout: ApiClient.ocrTimeout,
+    );
     return {
       'lineas': (res['lineas'] as List).cast<Map<String, dynamic>>(),
       'cabecera': res['cabecera'] as Map<String, dynamic>?,
