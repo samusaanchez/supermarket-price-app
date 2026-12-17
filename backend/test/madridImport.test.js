@@ -60,6 +60,16 @@ test('Madrid pilot is read-only by default, idempotent, and preserves existing s
   const preview = input(candidate('9001', 40.4, -3.7), candidate('9002', 40.41002, -3.71002),
     candidate('9003', 40.42002, -3.72002), candidate('9004', 40.42003, -3.72003));
   const reviews = ['9001', '9002', '9003', '9004'].map(proof);
+  const contested = { ...candidate('9005', 40.43, -3.73), posibles_duplicados_censo: ['9006'] };
+  const sameAddress = { ...candidate('9006', 40.44, -3.74), direccion: contested.direccion };
+  for (const [knownPreview, ids] of [[preview, ['9003', '9004']], [input(contested, sameAddress), ['9005', '9006']]]) {
+    for (const apply of [false, true]) {
+      const guarded = await importStores(client, knownPreview, [proof(ids[0])], { apply });
+      assert.deepEqual(guarded.decisions, [{ id_local: ids[0], estado: 'revision_por_proximidad', coincidencias: [ids[1]] }]);
+    }
+  }
+  assert.equal((await client.query('SELECT count(*)::int AS n FROM supermercados')).rows[0].n, 1);
+  assert.equal((await client.query('SELECT count(*)::int AS n FROM supermercado_fuentes')).rows[0].n, 0);
   const dry = await importStores(client, preview, reviews);
   assert.equal(dry.simulation, true);
   assert.deepEqual(dry.decisions.map((v) => v.estado), ['se_insertaria_inactivo', 'revision_por_proximidad', 'revision_por_proximidad', 'revision_por_proximidad']);
