@@ -118,6 +118,9 @@ Open Food Facts se consulta por código de barras. No interviene en el OCR.
 1.600 píxeles por lado, sin conservar los metadatos del archivo de entrada.
 Solo se sirve la copia derivada con la referencia de catálogo; el original de
 la subida no se escribe a disco. Esto no elimina nada visible en la foto.
+La lista autenticada devuelve `es_mia` para la sesión que consulta, no el
+identificador de la cuenta que aportó la foto. Las listas de compra y las
+consultas autenticadas de fotos usan `Cache-Control: no-store`.
 
 El cambio cubre subidas nuevas. No revisa ni vuelve a codificar fotos antiguas,
 no cambia las imágenes externas y no cambia las reglas de fotos privadas de
