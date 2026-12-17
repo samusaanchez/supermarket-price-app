@@ -37,7 +37,7 @@ async function ocr(req, res) {
     imageExtension = path.extname(foto.filename).toLowerCase();
     const filePath = path.join(foto.directory, foto.filename);
 
-    // OCR en español. La primera vez descarga los datos del idioma (tarda).
+    // OCR uses the bundled Spanish model or an explicitly configured local model.
     const result = await recognizeOneReceipt(() => ocrWorker.recognizeReceipt(filePath));
     if (result === BUSY) {
       return res.set('Retry-After', '10').status(503).json({
@@ -50,6 +50,12 @@ async function ocr(req, res) {
 
     return res.json({ lineas, cabecera, revision });
   } catch (err) {
+    if (err.code === 'OCR_IDIOMA_NO_DISPONIBLE') {
+      return res.status(503).json({ error: {
+        code: err.code,
+        message: 'El lector de tickets no está disponible. Puedes añadir las líneas a mano.',
+      } });
+    }
     if (err.code === 'OCR_TIEMPO_AGOTADO') {
       return res.status(504).json({
         error: { code: err.code, message: 'La lectura tardó demasiado. Prueba otra foto o añade las líneas a mano.' },
