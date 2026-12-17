@@ -138,4 +138,4 @@ if (require.main === module) main(process.argv.slice(2)).catch((error) => {
   process.exitCode = 1;
 });
 
-module.exports = { importStores };
+module.exports = { importStores, inputRows };
