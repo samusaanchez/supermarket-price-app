@@ -186,10 +186,13 @@ class _MapScreenState extends State<MapScreen> {
       );
     }
 
-    final marcadores = _supermercados.map((s) {
-      final lat = double.parse(s['lat'] as String);
-      final lng = double.parse(s['lng'] as String);
-      return Marker(
+    final marcadores = <Marker>[];
+    for (final s in _supermercados) {
+      final lat = double.tryParse(s['lat'].toString());
+      final lng = double.tryParse(s['lng'].toString());
+      if (lat == null || lng == null || !lat.isFinite || !lng.isFinite ||
+          lat < -90 || lat > 90 || lng < -180 || lng > 180) continue;
+      marcadores.add(Marker(
         point: LatLng(lat, lng),
         width: 40,
         height: 40,
@@ -200,10 +203,10 @@ class _MapScreenState extends State<MapScreen> {
             child: ChainMarker(chain: s['cadena'] as String?),
           ),
         ),
-      );
-    }).toList();
+      ));
+    }
 
-final marcadoresUsuario = <Marker>[];
+    final marcadoresUsuario = <Marker>[];
     if (_miPosicion != null) {
       marcadoresUsuario.add(
         Marker(
