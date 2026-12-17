@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../services/api_client.dart';
+import '../../services/catalog_price_labels.dart';
 import '../../services/productos_service.dart';
 import '../../providers/auth_provider.dart';
 
@@ -278,7 +279,10 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     }
 
     final p = _producto!;
-    final cantidadTexto = '${p['cantidad_valor']} ${p['cantidad_unidad']}';
+    final medida = ProductMeasure.fromFields(
+      p['cantidad_valor'],
+      p['cantidad_unidad'],
+    );
     // Mejor imagen para la cabecera: foto de comunidad si hay, si no la del producto.
     final headerFoto = _fotos.isNotEmpty
         ? _fotos.first['url'] as String?
@@ -347,12 +351,9 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
             final precio = entry.value;
             final esElMasBarato = index == 0;
 
-            // Precio por unidad de referencia, calculado en la app
-            final cantidadValor =
-                double.tryParse(p['cantidad_valor'].toString()) ?? 1;
-            final precioValor =
-                double.tryParse(precio['precio'].toString()) ?? 0;
-            final porUnidad = (precioValor / cantidadValor).toStringAsFixed(3);
+            final porUnidad = medida?.priceLabel(precio['precio']);
+            final actualizado =
+                _tiempoDesde(precio['fecha_actualizacion'] as String?);
 
             return Card(
               color: esElMasBarato
@@ -374,7 +375,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                 ),
                 title: Text(precio['supermercado_nombre'] as String),
                 subtitle: Text(
-                  '${_tiempoDesde(precio['fecha_actualizacion'] as String?)} · $porUnidad €/${p['cantidad_unidad']}',
+                  porUnidad == null ? actualizado : '$actualizado · $porUnidad',
                 ),
                 trailing: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -399,11 +400,13 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
               ),
             );
           }),
-        const SizedBox(height: 16),
-        Text(
-          'Cantidad: $cantidadTexto',
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
+        if (medida != null) ...[
+          const SizedBox(height: 16),
+          Text(
+            'Cantidad: ${medida.label}',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
       ],
     );
   }
