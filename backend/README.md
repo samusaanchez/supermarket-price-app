@@ -27,6 +27,16 @@ Los tokens no se guardan en caché. En un despliegue con proxy o varios procesos
 configura de forma explícita la IP de origen y el límite compartido en el proxy;
 la app no da por válidas las cabeceras de proxy por defecto.
 
+## Acceso desde la web
+
+En desarrollo, Chrome local puede llamar a la API desde `localhost`,
+`127.0.0.1` o `[::1]`, en el puerto que asigne Flutter. Fuera de desarrollo,
+la API no concede acceso CORS por defecto. Si se publica el cliente web por
+separado, pon sus orígenes HTTPS exactos en `CORS_ALLOWED_ORIGINS`, separados por
+comas (sin ruta; es el origen de la **web**, no el de la API). No se permiten
+cookies entre orígenes. El iPhone nativo y otros clientes sin `Origin` siguen
+usando la API normalmente; CORS no sustituye la autenticación.
+
 ## Tickets y precios
 
 1. `POST /tickets` guarda una imagen del campo multipart `foto`. Requiere sesión.
