@@ -1,13 +1,12 @@
 const pool = require('../db/pool');
 
 function decimalQuery(value, minimum, maximum) {
-  if (typeof value !== 'string' || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value)) return null;
+  if (typeof value !== 'string' || value !== value.trim() || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value)) return null;
   const number = Number(value);
   return Number.isFinite(number) && number >= minimum && number <= maximum ? number : null;
 }
 
 async function list(req, res) {
-  res.set('Cache-Control', 'no-store');
   const hasCoords = req.query.lat !== undefined || req.query.lng !== undefined;
   const lat = decimalQuery(req.query.lat, -90, 90);
   const lng = decimalQuery(req.query.lng, -180, 180);
@@ -60,10 +59,11 @@ async function list(req, res) {
 }
 
 async function getById(req, res) {
-  const id = parseInt(req.params.id, 10);
-  if (isNaN(id)) {
+  const rawId = req.params.id;
+  const id = /^[1-9][0-9]{0,9}$/.test(rawId) && rawId === rawId.trim() ? Number(rawId) : null;
+  if (id === null || id > 2147483647) {
     return res.status(400).json({
-      error: { code: 'ID_INVALIDO', message: 'El id debe ser un número' },
+      error: { code: 'ID_INVALIDO', message: 'El id debe ser un entero positivo válido' },
     });
   }
 
@@ -83,34 +83,51 @@ async function getById(req, res) {
 
     return res.json({ supermercado: rows[0] });
   } catch (err) {
-    console.error('Error getById supermercado:', err);
+    console.error('Error getById supermercado:', err.code || err.name);
     return res.status(500).json({
       error: { code: 'ERROR_INTERNO', message: 'Algo falló' },
     });
   }
 }
 
-// POST /supermercados  (alta de un supermercado; nivel 1: entra activo)
-async function crear(req, res) {
-  const nombre = (req.body.nombre || '').trim();
-  const cadena = (req.body.cadena || '').trim() || null;
-  const direccion = (req.body.direccion || '').trim() || null;
-  const horario = (req.body.horario || '').trim() || null;
-  const lat = Number(req.body.lat);
-  const lng = Number(req.body.lng);
-
-  if (!nombre) {
-    return res.status(400).json({
-      error: { code: 'NOMBRE_REQUERIDO', message: 'El nombre es obligatorio' },
-    });
+function submittedCoordinate(value, minimum, maximum) {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) && value >= minimum && value <= maximum ? value : null;
   }
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
-    return res.status(400).json({
-      error: {
-        code: 'UBICACION_REQUERIDA',
-        message: 'Falta la ubicación (lat/lng)',
-      },
-    });
+  return typeof value === 'string' ? decimalQuery(value.trim(), minimum, maximum) : null;
+}
+
+function submittedText(value, maximum) {
+  if (value == null) return '';
+  if (typeof value !== 'string') return null;
+  const text = value.trim();
+  return text.length <= maximum && !text.includes('\0') ? text : null;
+}
+
+// POST /supermercados: preserve the existing community submission flow.
+async function crear(req, res) {
+  const body = req.body;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return res.status(400).json({ error: { code: 'DATOS_INVALIDOS', message: 'Envía los datos del supermercado.' } });
+  }
+  const nombre = submittedText(body.nombre, 255);
+  const cadena = submittedText(body.cadena, 100);
+  const direccion = submittedText(body.direccion, 500);
+  const horario = submittedText(body.horario, 255);
+  if ([nombre, cadena, direccion, horario].includes(null)) {
+    return res.status(400).json({ error: { code: 'DATOS_INVALIDOS', message: 'Revisa el tipo y la longitud de los datos.' } });
+  }
+  if (!nombre) {
+    return res.status(400).json({ error: { code: 'NOMBRE_REQUERIDO', message: 'El nombre es obligatorio.' } });
+  }
+
+  const lat = submittedCoordinate(body.lat, -90, 90);
+  const lng = submittedCoordinate(body.lng, -180, 180);
+  if (lat === null || lng === null) {
+    return res.status(400).json({ error: {
+      code: 'UBICACION_INVALIDA',
+      message: 'Indica latitud de -90 a 90 y longitud de -180 a 180.',
+    } });
   }
 
   try {
@@ -118,11 +135,11 @@ async function crear(req, res) {
       `INSERT INTO supermercados (nombre, cadena, lat, lng, direccion, horario, activo)
        VALUES ($1, $2, $3, $4, $5, $6, TRUE)
        RETURNING id, nombre, cadena, lat, lng, direccion, horario`,
-      [nombre, cadena, lat, lng, direccion, horario]
+      [nombre, cadena || null, lat, lng, direccion || null, horario || null]
     );
     return res.status(201).json({ supermercado: rows[0] });
   } catch (err) {
-    console.error('Error creando supermercado:', err);
+    console.error('Error creando supermercado:', err.code || err.name);
     return res.status(500).json({
       error: { code: 'ERROR_INTERNO', message: 'Algo falló' },
     });
