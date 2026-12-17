@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Prepara candidatos de Madrid para revisión, sin escribir en PostgreSQL."""
+
+import argparse
+from collections import Counter, defaultdict
+from itertools import combinations
+import json
+import math
+from pathlib import Path
+
+from pyproj import Transformer
+
+from preview_madrid_stores import ALIASES, normalizar_rotulo, preview
+
+
+CRS_SOURCE = 'https://geoportal.madrid.es/IDEAM_WBGEOPORTAL/dataset.iam?id=aea6e94a-eb4c-11ee-95fd-c8e265887098'
+EXTENT_SOURCE = 'https://sigma.madrid.es/hosted/rest/services/GEOPORTAL/LOCALES/MapServer'
+# Rounded outward from the official initial map extent. This is a sanity check,
+# not the municipal boundary or a substitute for reviewing an address.
+EXTENT = (405055, 4460726, 475732, 4501206)
+NEARBY_METERS = 50
+
+
+def prepare(candidates, existing):
+    to_wgs84 = Transformer.from_crs(25830, 4326, always_xy=True)
+    to_utm = Transformer.from_crs(4326, 25830, always_xy=True)
+    nearby = defaultdict(set)
+    out = []
+    rejected = []
+    for place in candidates:
+        x, y = place['x_utm'], place['y_utm']
+        if not (EXTENT[0] <= x <= EXTENT[2] and EXTENT[1] <= y <= EXTENT[3]):
+            rejected.append(place['id_local'])
+            continue
+        lng, lat = to_wgs84.transform(x, y, errcheck=True)
+        out.append({**place, 'lat': round(lat, 6), 'lng': round(lng, 6)})
+
+    for a, b in combinations(out, 2):
+        distance = math.hypot(a['x_utm'] - b['x_utm'], a['y_utm'] - b['y_utm'])
+        same_address = normalizar_rotulo(a['direccion']) == normalizar_rotulo(b['direccion'])
+        if a['cadena'] == b['cadena'] and (same_address or distance <= NEARBY_METERS):
+            nearby[a['id_local']].add(b['id_local'])
+            nearby[b['id_local']].add(a['id_local'])
+
+    existing_locations = []
+    for store in existing:
+        lat, lng = float(store['lat']), float(store['lng'])
+        if not (-90 <= lat <= 90 and -180 <= lng <= 180):
+            raise ValueError('Coordenadas no válidas en el archivo de tiendas existentes')
+        x, y = to_utm.transform(lng, lat, errcheck=True)
+        chain = ALIASES.get(normalizar_rotulo(store['cadena'] or ''))
+        existing_locations.append((store['id'], chain, x, y))
+
+    for row in out:
+        row['posibles_duplicados_censo'] = sorted(nearby[row['id_local']])
+        row['posibles_coincidencias_bd'] = [
+            {'id': store_id, 'distancia_m': round(distance, 1)}
+            for store_id, chain, x, y in existing_locations
+            if (distance := math.hypot(row['x_utm'] - x, row['y_utm'] - y)) <= NEARBY_METERS
+            and (chain == row['cadena'] or chain is None or distance <= 5)
+        ]
+        row['revision'] = 'pendiente'
+
+    summary = {
+        'crs_origen': 'EPSG:25830', 'crs_destino': 'EPSG:4326',
+        'metadatos_crs': CRS_SOURCE, 'fuente_limite_aproximado': EXTENT_SOURCE,
+        'transformados': len(out), 'por_cadena': dict(sorted(Counter(r['cadena'] for r in out).items())),
+        'identificador_externo_propuesto': 'id_local del Ayuntamiento, separado de supermercados.id',
+        'fuera_del_limite_aproximado': rejected,
+        'locales_con_posibles_duplicados': sum(bool(v) for v in nearby.values()),
+        'coincidencias_bd_comprobadas': len(existing_locations),
+        'locales_con_posibles_coincidencias_bd': sum(bool(r['posibles_coincidencias_bd']) for r in out),
+        'listo_para_importar': False,
+    }
+    return summary, out
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('csv', type=Path, help='CSV municipal de Actividades')
+    parser.add_argument('--existing', type=Path, help='JSON local con [{id,cadena,lat,lng}]')
+    parser.add_argument('--include-candidates', action='store_true')
+    args = parser.parse_args()
+    try:
+        with args.csv.open(encoding='utf-8-sig', newline='') as stream:
+            source, candidates = preview(stream)
+        existing = json.loads(args.existing.read_text(encoding='utf-8')) if args.existing else []
+        if not isinstance(existing, list):
+            raise ValueError('La exportación de tiendas existentes debe ser un array JSON')
+        summary, rows = prepare(candidates, existing)
+    except (OSError, KeyError, ValueError, TypeError, RuntimeError) as exc:
+        parser.exit(1, f'No se completó la preparación: {exc}\n')
+    summary.update({k: source[k] for k in ('fuente', 'atribucion', 'licencia_datos', 'fechas_carga')})
+    if args.include_candidates:
+        summary['sucursales'] = rows
+    print(json.dumps(summary, ensure_ascii=False, indent=2, allow_nan=False))
+
+
+if __name__ == '__main__':
+    main()
