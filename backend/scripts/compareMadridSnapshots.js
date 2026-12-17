@@ -2,6 +2,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const SOURCE = 'https://datos.madrid.es/dataset/200085-0-censo-locales/resource/200085-5-censo-locales';
+const HISTORICAL_SOURCE = 'https://datos.madrid.es/dataset/209548-0-censo-locales-historico/resource/209548-881-censo-locales-historico';
+const HISTORICAL_LOAD = '2026-12-09';
 const MAX_INPUT = 8 * 1024 * 1024;
 const MAX_STORES = 5000;
 const POSITION_REVIEW_METERS = 15;
@@ -25,7 +27,10 @@ function censusDate(values) {
 }
 
 function snapshot(value) {
-  if (value?.fuente !== SOURCE || value?.crs_origen !== 'EPSG:25830' || value?.crs_destino !== 'EPSG:4326' || !Array.isArray(value.sucursales) ||
+  if ((value?.fuente !== SOURCE && value?.fuente !== HISTORICAL_SOURCE) ||
+      (value.filas_sin_fecha_carga ?? 0) !== 0 ||
+      (value.fuente === HISTORICAL_SOURCE && value.filas_sin_fecha_carga !== 0) ||
+      value.crs_origen !== 'EPSG:25830' || value?.crs_destino !== 'EPSG:4326' || !Array.isArray(value.sucursales) ||
       !value.sucursales.length || value.sucursales.length > MAX_STORES || value.transformados !== value.sucursales.length) {
     throw new Error('Usa una salida completa de prepare_madrid_import.py con --include-candidates.');
   }
@@ -51,7 +56,11 @@ function snapshot(value) {
       [...exactChains].some(([chain, count]) => !Object.hasOwn(declared, chain) || declared[chain] !== count)) {
     throw new Error('Los conteos por cadena no coinciden con las filas del censo.');
   }
-  return { date: censusDate(value.fechas_carga), stores, chains };
+  const date = censusDate(value.fechas_carga);
+  if (value.fuente === HISTORICAL_SOURCE && date !== HISTORICAL_LOAD) {
+    throw new Error('La fecha no coincide con este recurso del histórico de Actividades.');
+  }
+  return { date, source: value.fuente, stores, chains };
 }
 
 function distance(a, b) {
@@ -95,7 +104,8 @@ function compare(previous, next, { includeDetails = false } = {}) {
   if ([...older.chains.keys()].some((chain) => !newer.chains.has(chain))) {
     warnings.push('alguna_cadena_anterior_ya_no_aparece');
   }
-  const result = { fecha_anterior: older.date, fecha_nueva: newer.date, locales_anteriores: older.stores.size,
+  const result = { fecha_anterior: older.date, fecha_nueva: newer.date,
+    fuente_anterior: older.source, fuente_nueva: newer.source, locales_anteriores: older.stores.size,
     locales_nuevos: newer.stores.size, por_estado: counts, avisos_cobertura: warnings, completitud_verificada: false, ausencias_indican_cierre: false, escribe_bd: false };
   if (includeDetails) result.cambios = changes.sort((a, b) => a.id_local.localeCompare(b.id_local));
   return result;
