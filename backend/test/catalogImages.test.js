@@ -67,7 +67,8 @@ test('the catalog route publishes only the clean derived image', {
   await once(server, 'listening');
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const root = `http://127.0.0.1:${server.address().port}`;
-  const headers = { Authorization: `Bearer ${signAccessToken(randomUUID())}` };
+  const owner = randomUUID();
+  const headers = { Authorization: `Bearer ${signAccessToken(owner)}` };
   const source = await originalPhoto();
   function uploadImage(type = 'image/jpeg', productId = product) {
     const body = new FormData();
@@ -94,4 +95,18 @@ test('the catalog route publishes only the clean derived image', {
   assert.deepEqual(served, await readFile(stored));
   await checkJPEG(served);
   assert.equal((await client.query('SELECT * FROM fotos')).rowCount, 1);
+  const listUrl = root + '/api/v1/fotos?producto_id=' + product;
+  const signedOut = await fetch(listUrl);
+  assert.equal(signedOut.status, 401);
+  assert.equal(signedOut.headers.get('cache-control'), 'no-store');
+  for (const [viewer, ownsPhoto] of [[owner, true], [randomUUID(), false]]) {
+    const result = await fetch(listUrl, { headers: { Authorization: `Bearer ${signAccessToken(viewer)}` } });
+    assert.equal(result.status, 200);
+    assert.equal(result.headers.get('cache-control'), 'no-store');
+    const { fotos: [view] } = await result.json();
+    assert.equal(view.id, foto.id);
+    assert.equal(view.es_mia, ownsPhoto);
+    assert.equal(Object.hasOwn(view, 'usuario_id'), false);
+    assert.doesNotMatch(JSON.stringify(view), new RegExp(owner));
+  }
 });
