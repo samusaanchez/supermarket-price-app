@@ -5,6 +5,10 @@ const { oneCatalogPhoto } = require('../middleware/upload');
 
 const router = express.Router();
 
+router.use((_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
 router.use(authRequired);
 
 router.post('/', oneCatalogPhoto, controller.crear);
