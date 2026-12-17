@@ -43,8 +43,28 @@ que haya cerrado una tienda. Revisa el alcance, los filtros y la descarga antes
 de interpretar ausencias. Los cambios de cadena, dirección o posición de más
 de 15 metros también quedan para revisión. Solo devuelve conteos por defecto;
 `--include-details` añade IDs y motivos, sin direcciones ni coordenadas. No
-consulta la red ni modifica la base. El comparador se ha probado con cargas
-sintéticas; no se ha comparado un par de cargas oficiales.
+consulta la red ni modifica la base.
+
+**Ensayo con dos cargas oficiales (17/12/2026).** El [histórico de noviembre
+2026, sección Actividades][actividades-nov26], contiene `fx_carga = 09/12/2026`;
+no es la fecha del mes mostrado en el menú. El [CSV vigente descargado para
+el piloto][actividades] contiene `fx_carga = 16/12/2026`. Los CSV tenían las
+mismas columnas y una sola fecha de carga por archivo. Con el mismo filtro de
+actividad, situación, acceso, rótulo y coordenadas, salieron **534 candidatos
+en cada carga**, los 534 sin cambios en los campos que revisa el comparador.
+Eso no prueba que todos los locales sigan abiertos ni que los CSV estén
+completos. No se guardaron los CSV ni sus filas en el repositorio ni se importó
+nada a la base. El histórico no se admite en el importador.
+
+Para repetir la comparación con copias locales de esas dos cargas:
+
+```bash
+python3 scripts/prepare_madrid_import.py noviembre-2026.csv --snapshot historico-2026-11 --include-candidates > anterior.json
+python3 scripts/prepare_madrid_import.py diciembre-2026.csv --include-candidates > nueva.json
+node backend/scripts/compareMadridSnapshots.js anterior.json nueva.json
+```
+
+[actividades-nov26]: https://datos.madrid.es/dataset/209548-0-censo-locales-historico/resource/209548-881-censo-locales-historico
 
 ## Registrar una revisión sin decidir altas
 
