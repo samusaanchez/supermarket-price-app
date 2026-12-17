@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import '../services/auth_service.dart';
+import '../services/api_client.dart';
 
 enum AuthStatus { unknown, authenticated, unauthenticated }
 
@@ -100,6 +101,9 @@ class AuthProvider extends ChangeNotifier {
   }
 
   String _humanError(Object e) {
+    if (e is ApiException && e.code == 'API_CONFIG_INVALIDA') {
+      return ApiClient.apiConfigErrorMessage;
+    }
     final msg = e.toString();
     if (msg.contains('EMAIL_YA_REGISTRADO')) {
       return 'Ese email ya está registrado';
