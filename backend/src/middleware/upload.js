@@ -43,7 +43,22 @@ const uploadTicket = multer({
     filename: (_req, file, cb) => cb(null, randomUUID() + EXTENSION_POR_TIPO.get(file.mimetype)),
   }),
   fileFilter: (_req, file, cb) => cb(null, EXTENSION_POR_TIPO.has(file.mimetype)),
-  limits: { fileSize: 10 * 1024 * 1024, files: 1 },
+  limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 0, parts: 1 },
 });
 
-module.exports = { upload, uploadTicket, UPLOAD_DIR };
+function oneTicketPhoto(req, res, next) {
+  res.set('Cache-Control', 'no-store');
+  uploadTicket.single('foto')(req, res, (error) => {
+    if (!error) return next();
+    if (error instanceof multer.MulterError) {
+      const tooLarge = error.code === 'LIMIT_FILE_SIZE';
+      return res.status(tooLarge ? 413 : 400).json({ error: {
+        code: tooLarge ? 'FOTO_DEMASIADO_GRANDE' : 'FOTO_INVALIDA',
+        message: tooLarge ? 'La foto supera el límite de 10 MB.' : 'Adjunta una sola foto del ticket.',
+      } });
+    }
+    next(error);
+  });
+}
+
+module.exports = { upload, uploadTicket, oneTicketPhoto, UPLOAD_DIR };
