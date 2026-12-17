@@ -79,6 +79,19 @@ test('OCR only suggests an unambiguous header date and uses the Madrid day', () 
 });
 
 
+test('OCR flips the suggested day at Madrid midnight in summer and winter', () => {
+  const cases = [
+    ['2026-07-15', '2026-07-14T21:59:59.999Z', '2026-07-14T22:00:00.000Z'],
+    ['2026-12-17', '2026-12-16T22:59:59.999Z', '2026-12-16T23:00:00.000Z'],
+  ];
+  for (const [localDay, before, after] of cases) {
+    const fakeHeader = `TIENDA FICTICIA\nFECHA ${localDay}`;
+    assert.equal(parsearCabecera(fakeHeader, new Date(before)).fecha, null, before);
+    assert.equal(parsearCabecera(fakeHeader, new Date(after)).fecha, localDay, after);
+  }
+});
+
+
 test('OCR suggests a store only from a clear merchant and unambiguous street header', () => {
   const extract = (text) => parsearCabecera(text);
   assert.deepEqual(extract('AHORRAMÁS, S.A.\nC/ DEL EJEMPLO 16\n28000 MADRID'), {
