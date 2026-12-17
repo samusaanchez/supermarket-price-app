@@ -149,3 +149,15 @@ de 2 a 200 caracteres tras retirar espacios al principio y al final.
 Sin `supermercado_id` la búsqueda es general y no asigna un precio de sucursal.
 Con un identificador válido solo devuelve productos con precio registrado en
 esa sucursal. Un identificador inválido da 400, no amplía la búsqueda.
+
+## Consulta por código de barras
+
+El [servicio de Open Food Facts][off-detalle] propone datos de catálogo, no
+precios ni existencias. El código devuelto debe corresponder al solicitado;
+se permiten los ceros iniciales que admite su [normalización][off-codigos].
+Si el código no consta, la API devuelve 404. Un registro sin nombre utilizable
+recibe un aviso distinto, y un fallo del proveedor devuelve 502. Una marca, un
+tamaño o una foto que falten no se inventan.
+
+[off-detalle]: https://openfoodfacts.github.io/documentation/docs/Product-Opener/v2/products/get-product-by-code/
+[off-codigos]: https://openfoodfacts.github.io/openfoodfacts-server/api/ref-barcode-normalization/

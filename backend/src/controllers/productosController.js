@@ -342,14 +342,46 @@ async function crear(req, res) {
   }
 }
 
+const BARCODE = /^\d{6,14}$/;
+
+function matchingOffCode(code, expected) {
+  // OFF normalizes leading zeroes for UPC and other short printed forms.
+  return typeof code === 'string' && code === code.trim() && BARCODE.test(code) &&
+    code.replace(/^0+/, '') === expected.replace(/^0+/, '');
+}
+
+function offLabel(value, maxLength) {
+  const text = typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '';
+  return text.length <= maxLength && !/[\u0000-\u001f\u007f]/.test(text) ? text : '';
+}
+
+function offPhoto(value) {
+  if (typeof value !== 'string' || value.length > 500) return null;
+  try {
+    const url = new URL(value);
+    if (url.origin === 'https://images.openfoodfacts.org' &&
+        !url.username && !url.password && !url.search && !url.hash &&
+        /^\/images\/products\/[0-9A-Za-z/_\-.]+\.(?:jpg|jpeg|png|webp)$/i.test(url.pathname)) {
+      return url.href;
+    }
+  } catch { /* Optional metadata is unavailable. */ }
+  return null;
+}
+
 // GET /productos/barcode/:codigo  (busca el producto en Open Food Facts)
 async function porCodigo(req, res) {
   const codigo = (req.params.codigo || '').trim();
-  if (!/^\d{6,14}$/.test(codigo)) {
+  if (!BARCODE.test(codigo)) {
     return res.status(400).json({
       error: { code: 'CODIGO_INVALIDO', message: 'Código de barras inválido' },
     });
   }
+  const notFound = () => res.status(404).json({
+    error: { code: 'NO_ENCONTRADO', message: 'Ese código no está en Open Food Facts' },
+  });
+  const unavailable = () => res.status(502).json({
+    error: { code: 'OFF_ERROR', message: 'No se pudo consultar Open Food Facts' },
+  });
 
   try {
     const url =
@@ -357,39 +389,36 @@ async function porCodigo(req, res) {
       `?fields=code,product_name,product_name_es,brands,quantity,image_front_url,image_url`;
     const resp = await fetch(url, {
       headers: { 'User-Agent': 'SupermarketPriceApp/0.1 (dev)' },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(8000),
     });
-
-    if (!resp.ok) {
-      return res.status(502).json({
-        error: { code: 'OFF_ERROR', message: 'No se pudo consultar Open Food Facts' },
-      });
-    }
+    if (resp.status === 404) return notFound();
+    if (!resp.ok) return unavailable();
 
     const data = await resp.json();
-    if (data.status === 0 || !data.product) {
-      return res.status(404).json({
-        error: {
-          code: 'NO_ENCONTRADO',
-          message: 'Ese código no está en Open Food Facts',
-        },
-      });
-    }
+    if (data?.status === 0) return notFound();
+    const p = data?.product;
+    if (!p || typeof p !== 'object' || Array.isArray(p) ||
+        (data.status !== undefined && data.status !== 1)) return unavailable();
+    const codes = [data.code, p.code].filter(code => code !== undefined && code !== null);
+    if (codes.length === 0 || codes.some(code => !matchingOffCode(code, codigo))) return unavailable();
 
-    const p = data.product;
+    const nombre = offLabel(p.product_name_es, 500) || offLabel(p.product_name, 500);
+    if (!nombre) return res.status(422).json({
+      error: { code: 'METADATOS_INCOMPLETOS', message: 'El producto no tiene un nombre utilizable en Open Food Facts.' },
+    });
     return res.json({
       producto: {
         codigo_barras: codigo,
-        nombre: (p.product_name_es || p.product_name || '').trim(),
-        marca: (p.brands || '').split(',')[0].trim(),
-        tamano: (p.quantity || '').trim(),
-        foto: p.image_front_url || p.image_url || null,
+        nombre,
+        marca: offLabel(typeof p.brands === 'string' ? p.brands.split(',')[0] : null, 255),
+        tamano: offLabel(p.quantity, 100),
+        foto: offPhoto(p.image_front_url) || offPhoto(p.image_url),
       },
     });
   } catch (err) {
-    console.error('Error consultando Open Food Facts:', err);
-    return res.status(502).json({
-      error: { code: 'OFF_ERROR', message: 'No se pudo consultar Open Food Facts' },
-    });
+    console.error('Error consultando Open Food Facts:', err.name);
+    return unavailable();
   }
 }
 
