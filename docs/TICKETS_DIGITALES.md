@@ -96,6 +96,16 @@ recibo inventado, no una medida de éxito en campo. No se añadió ese
 preprocesado al flujo de la app ni se verificó en un iPhone físico.
 
 
+## Precios de referencia en el OCR
+
+El OCR no propone como precio de compra un importe marcado solo como precio
+por kilo, litro o unidad. Si una línea también tiene un importe final
+separado, se conserva el importe leído y la API marca la duda. Un posible
+separador decimal ilegible se registra como omisión en el diagnóstico;
+no se adivina el valor ni se recalcula a partir de pesos o descuentos.
+Las pruebas usan textos inventados: no certifican el formato de una cadena.
+La pantalla de revisión no muestra todavía todos estos motivos diagnósticos.
+
 ## PDFs escaneados sin capa de texto
 
 El comando normal sigue sin hacer OCR. Para un PDF que ya tienes guardado y
