@@ -73,14 +73,23 @@ test('real HTTP cycle: upload a synthetic receipt, review it and publish a branc
   assert.equal(login.status, 200);
   const { accessToken: bearer } = await login.json();
 
-  const branch = await conn.query(`INSERT INTO supermercados (nombre, cadena, lat, lng, activo)
-    VALUES ('Sucursal sintética A', 'Cadena ficticia', 40.45, -3.65, true),
-           ('Sucursal sintética B', 'Cadena ficticia', 40.46, -3.67, true) RETURNING id`);
+  const branch = await conn.query(`INSERT INTO supermercados (nombre, cadena, direccion, lat, lng, activo)
+    VALUES ('Sucursal sintética A', 'Lidl', 'CALLE CIRCUITO FICTICIO 28', 40.45, -3.65, true),
+           ('Sucursal sintética B', 'Lidl', 'CALLE CIRCUITO FICTICIO 32', 40.46, -3.67, true)
+    RETURNING id, cadena, direccion`);
   const [{ id: branchId }, { id: otherBranchId }] = branch.rows;
   const product = await conn.query(`INSERT INTO productos (nombre, marca, tamano, presentacion)
-    VALUES ('LECHE', 'ENTERA', 'Formato sintético', 'BRIK') RETURNING id`);
-  const productId = product.rows[0].id;
-  const image = await readFile(path.join(__dirname, 'ticket-synthetic.png'));
+    VALUES ('LECHE', 'ENTERA', 'Formato sintético', 'BRIK'),
+           ('ARROZ', 'REDONDO', '500 g', 'BOLSA'),
+           ('ARROZ', 'REDONDO', '1 kg', 'BOLSA') RETURNING id`);
+  const [{ id: productId }, { id: riceA }, { id: riceB }] = product.rows;
+  await conn.query(`INSERT INTO precios (producto_id, supermercado_id, precio, fuente) VALUES
+    ($1,$4,1.55,'manual'), ($1,$5,1.75,'manual'), ($2,$4,2.50,'manual'), ($3,$4,3.60,'manual')`,
+    [productId, riceA, riceB, branchId, otherBranchId]);
+  const snapshot = async () => (await conn.query(`SELECT producto_id, supermercado_id, precio, fuente, fecha_actualizacion
+    FROM precios ORDER BY producto_id, supermercado_id`)).rows;
+  const before = await snapshot();
+  const image = await readFile(path.join(__dirname, 'ticket-branch-synthetic.png'));
   const payload = new FormData();
   payload.set('foto', new Blob([image], { type: 'image/png' }), 'ticket-sintetico.png');
   const uploaded = await request('/tickets', { method: 'POST', bearer, body: payload });
@@ -115,16 +124,28 @@ test('real HTTP cycle: upload a synthetic receipt, review it and publish a branc
   }
   const ocr = await request(`/tickets/${ticket.id}/ocr`, { method: 'POST', bearer });
   assert.equal(ocr.status, 200);
-  const { lineas } = await ocr.json();
+  const { lineas, cabecera } = await ocr.json();
+  assert.deepEqual(cabecera, { cadena: 'Lidl', direccion: 'CALLE CIRCUITO FICTICIO 28', fecha: '2026-08-12' });
+  const possibleBranches = branch.rows.filter(({ cadena, direccion }) =>
+    cadena === cabecera.cadena && direccion === cabecera.direccion);
+  assert.deepEqual(possibleBranches.map(({ id }) => id), [branchId]);
   assert.deepEqual(lineas.map(({ texto, precio }) => [texto, precio]), [['LECHE ENTERA', 1.29], ['ARROZ REDONDO', 2.15]]);
-  assert.equal((await conn.query('SELECT count(*)::int AS n FROM precios WHERE producto_id = $1', [productId])).rows[0].n, 0);
+  assert.deepEqual(await snapshot(), before);
   const matches = await request('/tickets/emparejar', { method: 'POST', body: { lineas }, bearer });
   assert.equal(matches.status, 200);
   const { resultados } = await matches.json();
   const milk = resultados.find(({ texto }) => texto === 'LECHE ENTERA');
   assert.deepEqual(resultados.map((row) => row.texto), lineas.map((row) => row.texto));
-  assert.ok(milk.candidatos.some(({ id }) => id === productId));
-  const body = { supermercado_id: branchId, items: [{ producto_id: productId, precio: milk.precio }] };
+  assert.equal(milk.clasificacion, 'auto');
+  assert.equal(milk.candidatos[0].id, productId);
+  const rice = resultados.find(({ texto }) => texto === 'ARROZ REDONDO');
+  assert.equal(rice.clasificacion, 'revisar');
+  assert.deepEqual(rice.candidatos.map(({ id }) => id).sort(), [riceA, riceB].sort());
+  assert.deepEqual(await snapshot(), before);
+  const body = { supermercado_id: possibleBranches[0].id, fecha_compra: cabecera.fecha, items: [
+    { producto_id: productId, texto_ocr: milk.texto, precio: milk.precio },
+    { producto_id: null, texto_ocr: rice.texto, precio: rice.precio },
+  ] };
   const confirm = await request(`/tickets/${ticket.id}/confirmar`, { method: 'POST', body, bearer });
   assert.equal(confirm.status, 200);
   assert.equal(confirm.headers.get('cache-control'), 'no-store');
@@ -132,8 +153,17 @@ test('real HTTP cycle: upload a synthetic receipt, review it and publish a branc
   const price = await request(`/productos/${productId}`, { bearer });
   assert.equal(price.status, 200);
   const details = await price.json();
-  assert.deepEqual(details.precios.map((row) => [row.supermercado_id, Number(row.precio)]), [[branchId, 1.29]]);
-  assert.ok(details.precios.every((row) => row.supermercado_id !== otherBranchId));
+  assert.deepEqual(details.precios.map((row) => [row.supermercado_id, Number(row.precio)]).sort(),
+    [[branchId, 1.29], [otherBranchId, 1.75]].sort());
+  const after = await snapshot();
+  const changed = (row) => row.producto_id === productId && row.supermercado_id === branchId;
+  assert.deepEqual(after.filter((row) => !changed(row)), before.filter((row) => !changed(row)));
+  assert.equal(after.find(changed).fuente, 'ticket');
+  const confirmed = await conn.query('SELECT supermercado_id, fecha_compra::text, estado FROM tickets WHERE id = $1', [ticket.id]);
+  assert.deepEqual(confirmed.rows, [{ supermercado_id: branchId, fecha_compra: '2026-08-12', estado: 'completado' }]);
+  const items = await conn.query('SELECT producto_id, precio_confirmado FROM ticket_items WHERE ticket_id = $1', [ticket.id]);
+  assert.deepEqual(items.rows, [{ producto_id: productId, precio_confirmado: '1.29' }]);
   assert.equal((await request(`/tickets/${ticket.id}/confirmar`, { method: 'POST', body, bearer })).status, 409);
-  assert.equal((await conn.query('SELECT count(*)::int AS n FROM precios_historico WHERE producto_id = $1', [productId])).rows[0].n, 1);
+  const history = await conn.query('SELECT producto_id, supermercado_id, precio FROM precios_historico WHERE producto_id = ANY($1::uuid[])', [product.rows.map(({ id }) => id)]);
+  assert.deepEqual(history.rows, [{ producto_id: productId, supermercado_id: branchId, precio: '1.29' }]);
 });
