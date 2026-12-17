@@ -234,3 +234,17 @@ test('Tesseract and the parser distinguish price lines in a printed synthetic re
   assert.equal(revision.omitidas.filter((line) => line.motivo === 'detalle_de_unidad').length, 3);
   assert.ok(revision.omitidas.some((line) => line.motivo === 'importe_final_no_claro'));
 });
+
+test('Spanish Tesseract separates purchases and tender in a synthetic perspective JPEG', {
+  skip: process.env.RECEIPT_OCR_SMOKE !== '1' && 'Configura RECEIPT_OCR_SMOKE=1 para probar el motor',
+  timeout: 15000,
+}, async () => {
+  const { recognizeReceipt } = require('../src/services/ocrWorkerClient');
+  const text = await recognizeReceipt(path.join(__dirname, 'ticket-perspective-synthetic.jpg'));
+  const { lineas, revision } = analizarLineas(text);
+  assert.deepEqual(lineas, [
+    { texto: 'COPOS DE AVENA', precio: 1.47 },
+    { texto: 'JABÓN NEUTRO', precio: 2.36 },
+  ]);
+  assert.equal(revision.omitidas.filter(({ motivo }) => motivo === 'pago_impuesto_o_cabecera').length, 4);
+});
