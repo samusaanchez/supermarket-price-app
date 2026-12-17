@@ -3,7 +3,7 @@ const pool = require('../db/pool');
 const DEFAULT_PER_PAGE = 20;
 const MAX_PER_PAGE = 100;
 
-function branchQueryId(rawStore) {
+function optionalPgIntId(rawStore) {
   if (rawStore === undefined) return undefined;
   if (typeof rawStore !== 'string' || rawStore !== rawStore.trim() ||
       !/^[1-9][0-9]{0,9}$/.test(rawStore) || Number(rawStore) > 2147483647) return null;
@@ -15,7 +15,7 @@ function invalidBranch(res) {
 }
 
 async function list(req, res) {
-  const supermercadoId = branchQueryId(req.query.supermercado_id);
+  const supermercadoId = optionalPgIntId(req.query.supermercado_id);
   if (supermercadoId === null) return invalidBranch(res);
   const tieneSuper = supermercadoId !== undefined;
   const categoriaId = parseInt(req.query.categoria_id, 10);
@@ -208,7 +208,7 @@ async function buscar(req, res) {
   }
 
   // An invalid explicit branch must not become an unrestricted search.
-  const supermercadoId = branchQueryId(req.query.supermercado_id);
+  const supermercadoId = optionalPgIntId(req.query.supermercado_id);
   if (supermercadoId === null) return invalidBranch(res);
   const tieneSuper = supermercadoId !== undefined;
 
@@ -266,17 +266,42 @@ async function buscar(req, res) {
 // POST /productos  (alta de producto nuevo, p.ej. desde una línea sin_match del ticket)
 const UNIDADES = ['L', 'ml', 'kg', 'g', 'ud'];
 
+function catalogInputText(value, maxLength) {
+  if (value == null) return '';
+  if (typeof value !== 'string') return null;
+  const text = value.trim();
+  return text.length <= maxLength && !text.includes('\0') ? text : null;
+}
+
+function measuredAmount(value) {
+  if (typeof value !== 'number' && typeof value !== 'string') return null;
+  const text = String(value).trim();
+  // Match NUMERIC(10,3) without letting the database round a supplied quantity.
+  return /^\d{1,7}(?:\.\d{1,3})?$/.test(text) && Number(text) > 0 ? text : null;
+}
+
 async function crear(req, res) {
-  const nombre = (req.body.nombre || '').trim();
-  const marca = (req.body.marca || '').trim();
-  const tamano = (req.body.tamano || '').trim();
-  const presentacion = (req.body.presentacion || '').trim();
-  const variante = (req.body.variante || '').trim();
-  const categoriaId = req.body.categoria_id ?? null;
-  const cantidadValor = req.body.cantidad_valor ?? null;
-  const cantidadUnidad = req.body.cantidad_unidad ?? null;
-  const codigoBarras = (req.body.codigo_barras || '').trim() || null;
-  const fotoUrl = (req.body.foto_url || '').trim() || null;
+  const body = req.body;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return res.status(400).json({ error: { code: 'CAMPOS_REQUERIDOS', message: 'Envía los datos del producto.' } });
+  }
+  const nombre = catalogInputText(body.nombre, 500);
+  const marca = catalogInputText(body.marca, 255);
+  const tamano = catalogInputText(body.tamano, 100);
+  const presentacion = catalogInputText(body.presentacion, 100);
+  const variante = catalogInputText(body.variante, 100);
+  const codigoBarras = catalogInputText(body.codigo_barras, 50);
+  const fotoUrl = catalogInputText(body.foto_url, 500);
+  if ([nombre, marca, tamano, presentacion, variante, codigoBarras, fotoUrl].includes(null)) {
+    return res.status(400).json({ error: { code: 'CAMPOS_INVALIDOS', message: 'Revisa el tipo y la longitud de los datos del producto.' } });
+  }
+  const rawCategory = body.categoria_id;
+  const categoriaId = rawCategory == null ? null : optionalPgIntId(typeof rawCategory === 'number' ? String(rawCategory) : rawCategory);
+  if (rawCategory != null && categoriaId === null) {
+    return res.status(400).json({ error: { code: 'CATEGORIA_INVALIDA', message: 'Indica una categoría válida.' } });
+  }
+  const cantidadValor = body.cantidad_valor ?? null;
+  const cantidadUnidad = body.cantidad_unidad ?? null;
 
   // Campos que identifican al producto (regla 1). El nombre también es obligatorio.
   if (!nombre || !marca || !tamano || !presentacion) {
@@ -308,6 +333,11 @@ async function crear(req, res) {
     });
   }
 
+  const cantidad = tieneValor ? measuredAmount(cantidadValor) : null;
+  if (tieneValor && cantidad === null) {
+    return res.status(400).json({ error: { code: 'CANTIDAD_INVALIDA', message: 'Indica una cantidad positiva con hasta tres decimales.' } });
+  }
+
   try {
     const { rows } = await pool.query(
       `INSERT INTO productos
@@ -317,8 +347,8 @@ async function crear(req, res) {
        RETURNING id, nombre, marca, tamano, presentacion, variante,
                  categoria_id, cantidad_valor, cantidad_unidad, codigo_barras, foto_url`,
       [nombre, marca, tamano, presentacion, variante,
-       categoriaId, tieneValor ? cantidadValor : null,
-       tieneUnidad ? cantidadUnidad : null, codigoBarras, fotoUrl]
+       categoriaId, cantidad,
+       tieneUnidad ? cantidadUnidad : null, codigoBarras || null, fotoUrl || null]
     );
     return res.status(201).json({ producto: rows[0], ya_existia: false });
   } catch (err) {
@@ -335,7 +365,10 @@ async function crear(req, res) {
       );
       return res.status(200).json({ producto: existing.rows[0], ya_existia: true });
     }
-    console.error('Error creando producto:', err);
+    if (err.code === '23503') {
+      return res.status(400).json({ error: { code: 'CATEGORIA_INVALIDA', message: 'La categoría indicada no existe.' } });
+    }
+    console.error('Error creando producto:', err.code || err.name);
     return res.status(500).json({
       error: { code: 'ERROR_INTERNO', message: 'Algo falló' },
     });
