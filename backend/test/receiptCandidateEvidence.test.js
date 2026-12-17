@@ -14,7 +14,8 @@ function day(value) {
   return Number.isFinite(ms) && new Date(ms).toISOString().startsWith(value) ? ms / DAY : null;
 }
 
-function propose({ branchId, asOf, code, size, candidates, observations = [], mappings = [], maxObservationAgeDays, maxMappingAgeDays }) {
+function propose({ branchId, asOf, purchaseDate, purchaseDateConfirmed, code, size, candidates,
+  observations = [], mappings = [], maxObservationAgeDays, maxMappingAgeDays }) {
   const until = day(asOf);
   const eligibleDate = (date) => date !== null && until !== null && date <= until;
   const fresh = (date, maxAge) => eligibleDate(date) && Number.isInteger(maxAge) && maxAge >= 0 && until - date <= maxAge;
@@ -27,18 +28,28 @@ function propose({ branchId, asOf, code, size, candidates, observations = [], ma
 
   // Resolve the evidence lifecycle before age filtering: a newer correction
   // must not reveal an older mapping again. On the same day, revocation wins.
-  const newestByProduct = new Map();
+  const newestByPeriod = new Map();
+  const purchased = purchaseDateConfirmed === true ? day(purchaseDate) : null;
   for (const row of mappings) {
     const date = day(row.date);
+    const starts = day(row.validFrom);
+    const ends = day(row.validThrough);
     if (branchId == null || row.branchId !== branchId || !code || row.code !== code ||
-        !['verified', 'revoked'].includes(row.state) || !eligibleDate(date)) continue;
-    const previous = newestByProduct.get(row.productId);
+        !eligibleDate(purchased) || !['verified', 'revoked'].includes(row.state) || !eligibleDate(date) ||
+        starts === null || ends === null || starts > purchased || purchased > ends) continue;
+    const scope = JSON.stringify([row.productId, starts, ends]);
+    const previous = newestByPeriod.get(scope);
     if (!previous || date > previous.date || (date === previous.date && row.state === 'revoked')) {
-      newestByProduct.set(row.productId, { date, state: row.state });
+      newestByPeriod.set(scope, { productId: row.productId, date, state: row.state });
     }
   }
-  const mapped = [...newestByProduct].filter(([, row]) => row.state === 'verified' && fresh(row.date, maxMappingAgeDays));
-  const exact = mapped.length === 1 ? candidates.find(({ id }) => id === mapped[0][0]) : null;
+  // An overlapping older mapping is an unresolved conflict, even if only the
+  // newer one has recent verification. Do not let age alone choose an identity.
+  const applicable = [...newestByPeriod.values()].filter((row) => row.state === 'verified');
+  const distinct = new Set(applicable.map(({ productId }) => productId));
+  const mapped = distinct.size === 1 ? [...distinct].filter((productId) => applicable.some((row) =>
+    row.productId === productId && fresh(row.date, maxMappingAgeDays))) : [];
+  const exact = mapped.length === 1 ? candidates.find(({ id }) => id === mapped[0]) : null;
   const codeHint = exact && (!size || size === exact.size) ? exact.id : null;
   const rank = (entry) => [Number(entry.id === codeHint), !size || !entry.size ? 0 : size === entry.size ? 1 : -1,
     dateByProduct.get(entry.id) ?? -Infinity, Number.isFinite(entry.textScore) ? entry.textScore : 0];
@@ -53,18 +64,19 @@ function propose({ branchId, asOf, code, size, candidates, observations = [], ma
 
 // A snapshot comparison key, not a signed token. A real caller would bind it
 // to the account and recompute the same scope before saving in one transaction.
-function scopedRevision({ lineId, branchId, asOf, code, size, candidates, observations = [], mappings = [],
+function scopedRevision({ lineId, branchId, asOf, purchaseDate, purchaseDateConfirmed, code, size, candidates, observations = [], mappings = [],
   maxObservationAgeDays, maxMappingAgeDays }) {
   if (!lineId || !branchId || day(asOf) === null) return null;
   const ids = new Set(candidates.map(({ id }) => id));
   const sorted = (rows) => [...new Set(rows.map((row) => JSON.stringify(row)))].sort();
-  const payload = [lineId, branchId, asOf, code, size, maxObservationAgeDays, maxMappingAgeDays,
+  const payload = [lineId, branchId, asOf, purchaseDate, purchaseDateConfirmed, code, size, maxObservationAgeDays, maxMappingAgeDays,
     sorted(candidates.map(({ id, size, revision, textScore }) => [id, size, revision, textScore])),
     sorted(observations.filter((row) => row.branchId === branchId && ids.has(row.productId) && row.state === 'verified')
       .map(({ productId, date, evidenceId, revision }) => [productId, date, evidenceId, revision])),
     sorted(mappings.filter((row) => code && row.branchId === branchId && row.code === code &&
       ['verified', 'revoked'].includes(row.state) && day(row.date) !== null && day(row.date) <= day(asOf))
-      .map(({ productId, date, state, evidenceId, revision }) => [productId, date, state, evidenceId, revision])),
+      .map(({ productId, date, state, validFrom, validThrough, evidenceId, revision }) =>
+        [productId, date, state, validFrom, validThrough, evidenceId, revision])),
   ];
   return createHash('sha256').update(JSON.stringify(payload)).digest('hex');
 }
@@ -77,12 +89,12 @@ function reviewedChoice({ proposal, lineId, revision, selection, currentRevision
   return selection.productId;
 }
 
-const context = { branchId: 'branch-a', asOf: '2026-08-15', maxObservationAgeDays: 10, maxMappingAgeDays: 20 };
+const context = { branchId: 'branch-a', asOf: '2026-08-15', purchaseDate: '2026-08-13', purchaseDateConfirmed: true, maxObservationAgeDays: 10, maxMappingAgeDays: 20 };
 const small = { id: 'small', size: '250 g', textScore: 0.99 };
 const large = { id: 'large', size: '500 g', textScore: 0.40 };
 const observation = (productId, branchId, date, state = 'verified') => ({ productId, branchId, date, state });
 const mapping = (productId, date, state = 'verified', branchId = 'branch-a') =>
-  ({ productId, branchId, date, state, code: '00024' });
+  ({ productId, branchId, date, state, code: '00024', validFrom: '2026-01-01', validThrough: '2026-12-31' });
 
 test('shadow ranking uses only recent verified evidence at the exact branch', () => {
   const result = propose({ ...context, candidates: [small, large], observations: [
@@ -153,4 +165,24 @@ test('shadow revalidation ignores unrelated branches and prices but detects rele
   assert.equal(apply({ ...original, observations: [{ ...verified, revision: '2' }] }), null);
   assert.equal(apply({ ...original, observations: [{ ...verified, state: 'revoked' }] }), null);
   assert.equal(apply({ ...original, lineId: 'line-2' }), null);
+});
+
+
+test('reused article codes depend on a confirmed purchase date and current evidence', () => {
+  const older = { ...mapping('small', '2026-08-05'), validFrom: '2025-01-01', validThrough: '2025-12-31' };
+  const current = mapping('large', '2026-08-08');
+  const input = { ...context, code: '00024', candidates: [small, large], mappings: [older, current] };
+  const hint = (change = {}) => propose({ ...input, ...change }).codeHint;
+  assert.equal(hint(), 'large');
+  assert.equal(hint({ purchaseDate: '2025-12-31' }), 'small');
+  assert.equal(hint({ purchaseDateConfirmed: false }), null);
+  assert.equal(hint({ purchaseDate: null }), null);
+  assert.equal(hint({ purchaseDate: '2026-08-16' }), null);
+  const overlappingStale = { ...older, date: '2026-06-01', validThrough: '2026-08-13' };
+  assert.equal(hint({ mappings: [current, overlappingStale] }), null);
+  const revoked = { ...older, state: 'revoked', date: '2026-08-12' };
+  assert.equal(hint({ purchaseDate: '2025-12-31', mappings: [older, revoked, current] }), null);
+  assert.equal(hint({ mappings: [{ ...current, validThrough: null }] }), null);
+  assert.notEqual(scopedRevision({ ...input, lineId: 'line-1' }),
+    scopedRevision({ ...input, lineId: 'line-1', purchaseDate: '2025-12-31' }));
 });
