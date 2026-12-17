@@ -5,7 +5,7 @@ const { test } = require('node:test');
 const { Client, Pool } = require('pg');
 const DB = process.env.RECEIPT_PHOTO_TEST_DB;
 
-test('adding a list item commits the owned item and list timestamp together', {
+test('list item changes commit the owned item and list timestamp together', {
   skip: !DB && 'Configura RECEIPT_PHOTO_TEST_DB con PostgreSQL de pruebas',
 }, async (t) => {
   process.env.JWT_SECRET = 'synthetic-only-list-atomic-add-test';
@@ -75,9 +75,26 @@ test('adding a list item commits the owned item and list timestamp together', {
   // Force the final timestamp update to fail and verify no item change survives it.
   const nextProduct = randomUUID();
   await scoped.query('INSERT INTO productos VALUES ($1)', [nextProduct]);
+  const change = (method, lista, item, cantidad) => fetch(`${root}/${lista}/items/${item}`, {
+    method, headers: { Authorization: `Bearer ${signAccessToken(owner)}`, 'Content-Type': 'application/json' },
+    ...(method === 'PATCH' ? { body: JSON.stringify({cantidad}) } : {}),
+  });
+  const denied = await change('PATCH', otherList, one.id, 5);
+  assert.equal(denied.status, 404);
+  const updated = await change('PATCH', list, one.id, 998);
+  assert.equal(updated.status, 200);
+  assert.equal((await updated.json()).item.cantidad, 998);
+
   await scoped.query("ALTER TABLE listas_compra ADD CONSTRAINT reject_new_timestamp CHECK (updated_at = '2000-01-01T00:00Z') NOT VALID");
   const aborted = await submit(list, nextProduct, 1);
   assert.equal(aborted.status, 500);
   assert.equal((await scoped.query('SELECT id FROM lista_items WHERE producto_id = $1', [nextProduct])).rowCount, 0);
-  assert.equal((await scoped.query('SELECT cantidad FROM lista_items WHERE id = $1', [one.id])).rows[0].cantidad, 999);
+  const abortedEdit = await change('PATCH', list, one.id, 123);
+  const abortedDelete = await change('DELETE', list, one.id);
+  assert.equal(abortedEdit.status, 500);
+  assert.equal(abortedDelete.status, 500);
+  assert.equal((await scoped.query('SELECT cantidad FROM lista_items WHERE id = $1', [one.id])).rows[0].cantidad, 998);
+  await scoped.query('ALTER TABLE listas_compra DROP CONSTRAINT reject_new_timestamp');
+  assert.equal((await change('DELETE', list, one.id)).status, 204);
+  assert.equal((await scoped.query('SELECT id FROM lista_items WHERE id = $1', [one.id])).rowCount, 0);
 });

@@ -186,6 +186,24 @@ async function remove(req, res) {
   }
 }
 
+function writeOwnedListItem(statement, params) {
+  // Every item mutation locks the owned parent first and touches it only on change.
+  return pool.query(
+    `WITH owned AS (
+       SELECT id FROM listas_compra WHERE id = $1 AND usuario_id = $2
+       FOR NO KEY UPDATE
+     ), changed AS (
+       ${statement}
+     ), touched AS (
+       UPDATE listas_compra AS l SET updated_at = NOW()
+       FROM changed WHERE l.id = changed.lista_id
+       RETURNING l.id
+     )
+     SELECT changed.id, changed.cantidad FROM changed JOIN touched ON touched.id = changed.lista_id`,
+    params
+  );
+}
+
 // POST /listas/:id/items
 async function addItem(req, res) {
   const listaId = req.params.id;
@@ -210,24 +228,13 @@ async function addItem(req, res) {
   }
 
   try {
-    // Lock the owned parent first, then save the item and timestamp in one statement.
-    const { rows } = await pool.query(
-      `WITH owned AS (
-         SELECT id FROM listas_compra WHERE id = $1 AND usuario_id = $4
-         FOR NO KEY UPDATE
-       ), saved AS (
-         INSERT INTO lista_items (lista_id, producto_id, cantidad)
-         SELECT id, $2, $3 FROM owned
-         ON CONFLICT (lista_id, producto_id) DO UPDATE
-           SET cantidad = LEAST(lista_items.cantidad + EXCLUDED.cantidad, 999)
-         RETURNING id, lista_id, cantidad
-       ), touched AS (
-         UPDATE listas_compra AS l SET updated_at = NOW()
-         FROM saved WHERE l.id = saved.lista_id
-         RETURNING l.id
-       )
-       SELECT saved.id, saved.cantidad FROM saved JOIN touched ON touched.id = saved.lista_id`,
-      [listaId, productoId, cantidad, req.userId]
+    const { rows } = await writeOwnedListItem(
+      `INSERT INTO lista_items (lista_id, producto_id, cantidad)
+       SELECT id, $3, $4 FROM owned
+       ON CONFLICT (lista_id, producto_id) DO UPDATE
+         SET cantidad = LEAST(lista_items.cantidad + EXCLUDED.cantidad, 999)
+       RETURNING id, lista_id, cantidad`,
+      [listaId, req.userId, productoId, cantidad]
     );
     if (rows.length === 0) {
       return res.status(404).json({ error: { code: 'NO_ENCONTRADO', message: 'Lista no encontrada' } });
@@ -264,17 +271,11 @@ async function updateItem(req, res) {
   }
 
   try {
-    // Update con JOIN implícito: la fila solo se toca si la lista es del usuario
-    const { rows } = await pool.query(
-      `UPDATE lista_items
-       SET cantidad = $1
-       WHERE id = $2 AND lista_id = $3
-         AND EXISTS (
-           SELECT 1 FROM listas_compra
-           WHERE id = $3 AND usuario_id = $4
-         )
-       RETURNING id, cantidad`,
-      [cantidad, itemId, listaId, req.userId]
+    const { rows } = await writeOwnedListItem(
+      `UPDATE lista_items AS i SET cantidad = $4
+       FROM owned WHERE i.id = $3 AND i.lista_id = owned.id
+       RETURNING i.id, i.lista_id, i.cantidad`,
+      [listaId, req.userId, itemId, cantidad]
     );
 
     if (rows.length === 0) {
@@ -283,11 +284,6 @@ async function updateItem(req, res) {
       });
     }
 
-    await pool.query(
-      'UPDATE listas_compra SET updated_at = NOW() WHERE id = $1',
-      [listaId]
-    );
-
     return res.json({ item: rows[0] });
   } catch (err) {
     if (err.code === '22P02') {
@@ -295,7 +291,7 @@ async function updateItem(req, res) {
         error: { code: 'ID_INVALIDO', message: 'El id no es válido' },
       });
     }
-    console.error('Error actualizando item:', err);
+    console.error('Error actualizando item:', err.code || err.name);
     return res.status(500).json({
       error: { code: 'ERROR_INTERNO', message: 'Algo falló' },
     });
@@ -307,14 +303,11 @@ async function removeItem(req, res) {
   const { id: listaId, itemId } = req.params;
 
   try {
-    const { rowCount } = await pool.query(
-      `DELETE FROM lista_items
-       WHERE id = $1 AND lista_id = $2
-         AND EXISTS (
-           SELECT 1 FROM listas_compra
-           WHERE id = $2 AND usuario_id = $3
-         )`,
-      [itemId, listaId, req.userId]
+    const { rowCount } = await writeOwnedListItem(
+      `DELETE FROM lista_items AS i USING owned
+       WHERE i.id = $3 AND i.lista_id = owned.id
+       RETURNING i.id, i.lista_id, i.cantidad`,
+      [listaId, req.userId, itemId]
     );
 
     if (rowCount === 0) {
@@ -323,11 +316,6 @@ async function removeItem(req, res) {
       });
     }
 
-    await pool.query(
-      'UPDATE listas_compra SET updated_at = NOW() WHERE id = $1',
-      [listaId]
-    );
-
     return res.status(204).end();
   } catch (err) {
     if (err.code === '22P02') {
@@ -335,7 +323,7 @@ async function removeItem(req, res) {
         error: { code: 'ID_INVALIDO', message: 'El id no es válido' },
       });
     }
-    console.error('Error borrando item:', err);
+    console.error('Error borrando item:', err.code || err.name);
     return res.status(500).json({
       error: { code: 'ERROR_INTERNO', message: 'Algo falló' },
     });
