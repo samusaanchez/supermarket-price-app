@@ -40,4 +40,21 @@ test('matching limits and sorts equal candidates visibly for review', {
   assert.deepEqual(res[2].candidatos, res[0].candidatos);
   await client.query(`DELETE FROM productos WHERE variante <> '1'`);
   assert.equal((await matchRows(wrapped, lineas))[0].clasificacion, 'auto');
+
+  // A unique accent-normalized exact label and a shorter OCR reading should
+  // not carry the same certainty just because there is only one candidate.
+  await client.query('INSERT INTO productos VALUES ($1,$2,$3,$4,$5,$6)',
+    ['00000000-0000-0000-0000-000000000010', 'CAFÉ', 'AURORA', '250 g', 'PAQUETE', 'molido']);
+  const coffeeLines = matchingRows({ lineas: [
+    { texto: ' cafe aurora ', precio: 1.29 },
+    { texto: 'CAFÉ AUR', precio: 0.95 },
+    { texto: 'FRUTA INEXISTENTE', precio: null },
+  ] });
+  const coffee = await matchRows(wrapped, coffeeLines);
+  assert.deepEqual(coffee.map((row) => row.clasificacion), ['auto', 'revisar', 'sin_match']);
+  assert.deepEqual(coffee.map((row) => row.precio), [1.29, 0.95, null]);
+  assert.equal(coffee[0].similitud_top, 1);
+  assert.ok(coffee[1].similitud_top >= 0.4 && coffee[1].similitud_top < 0.8);
+  assert.equal(coffee[1].candidatos[0].id, coffee[0].candidatos[0].id);
+  assert.deepEqual(coffee[2].candidatos, []);
 });
