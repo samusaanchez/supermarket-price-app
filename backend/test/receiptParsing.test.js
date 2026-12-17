@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { test } = require('node:test');
-const { parsearLineas, parsearCabecera } = require('../src/services/receiptParsing');
+const { analizarLineas, parsearLineas, parsearCabecera } = require('../src/services/receiptParsing');
 
 const LINES = [
   'LECHE ENTERA 1,29 €', '2 ARROZ REDONDO 2.15 EUR', 'PLÁTANO 0,835 kg 2,45',
@@ -36,5 +36,28 @@ test('OCR: Tesseract lee un ticket sintético en español', {
   assert.deepEqual(parsearLineas(data.text), [
     { texto: 'LECHE ENTERA', precio: 1.29 },
     { texto: 'ARROZ REDONDO', precio: 2.15 },
+  ]);
+});
+
+
+test('OCR separates payment lines and reports ambiguity without rewriting amounts', () => {
+  const { lineas, revision } = analizarLineas([
+    '7UP LIMA 1,20', '2 LECHE 0,95 1,90', 'PLATANO 0,452 kg 0,90', 'PAN 1,35 A',
+    'A PAGAR 10,90', 'BIZUM 10,90', 'HA AHORRADO 0,50',
+  ].join('\n'));
+  assert.deepEqual(lineas, [
+    { texto: '7UP LIMA', precio: 1.20 },
+    { texto: 'LECHE 0,95', precio: 1.90 },
+    { texto: 'PLATANO 0,452 kg', precio: 0.90 },
+  ]);
+  assert.deepEqual(revision.dudas, [
+    { indice: 1, motivos: ['varias_unidades', 'varios_importes'] },
+    { indice: 2, motivos: ['peso'] },
+  ]);
+  assert.deepEqual(revision.omitidas, [
+    { linea: 4, motivo: 'importe_final_no_claro' },
+    { linea: 5, motivo: 'pago_impuesto_o_cabecera' },
+    { linea: 6, motivo: 'pago_impuesto_o_cabecera' },
+    { linea: 7, motivo: 'descuento' },
   ]);
 });
