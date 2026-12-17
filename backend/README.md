@@ -39,13 +39,18 @@ usando la API normalmente; CORS no sustituye la autenticación.
 
 ## Tickets y precios
 
-1. `POST /tickets` guarda una imagen del campo multipart `foto`. Requiere sesión.
+1. `POST /tickets` guarda una sola imagen del campo multipart `foto`, hasta
+   10 MB, después de comprobar que la cabecera coincide con su tipo declarado.
+   Requiere sesión. Validar la cabecera no garantiza que el OCR pueda leerla.
 2. `POST /tickets/:id/ocr` comprueba el propietario y usa Tesseract.js en español
    para proponer líneas y datos de cabecera. Puede tardar más en el primer uso.
    Se procesa un ticket por proceso a la vez, sin cola. Si está ocupado, la API
    devuelve `503` con `Retry-After`. Si una lectura supera 60 segundos, se
    termina su proceso de lectura y se devuelve `504`. La revisión manual
-   sigue disponible. La respuesta incluye avisos `revision.dudas` (índice del
+   sigue disponible. Para OCR, usa JPEG o PNG: ambos pasaron con el ticket
+   sintético. Guardar un HEIC no implica poder leerlo; el HEIC sintético no fue
+   decodificado por Tesseract. Falta probar el flujo en un iPhone físico.
+   La respuesta incluye avisos `revision.dudas` (índice del
    candidato, desde cero) y `revision.omitidas` (número de línea de texto, desde
    uno). No modifica los importes ni copia el texto omitido. La pantalla actual
    aún no usa estos avisos para pedir revisión.
