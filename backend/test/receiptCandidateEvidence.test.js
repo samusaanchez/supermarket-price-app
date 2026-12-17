@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
+const { createHash } = require('node:crypto');
 
 // Shadow prototype. This file is not called by the API or the app. Inputs
 // stand in for evidence vetted upstream; text scores and prices prove no identity.
@@ -50,10 +51,28 @@ function propose({ branchId, asOf, code, size, candidates, observations = [], ma
   return { ordered: ordered.map(({ id }) => id), codeHint, needsConfirmation: true };
 }
 
+// A snapshot comparison key, not a signed token. A real caller would bind it
+// to the account and recompute the same scope before saving in one transaction.
+function scopedRevision({ lineId, branchId, asOf, code, size, candidates, observations = [], mappings = [],
+  maxObservationAgeDays, maxMappingAgeDays }) {
+  if (!lineId || !branchId || day(asOf) === null) return null;
+  const ids = new Set(candidates.map(({ id }) => id));
+  const sorted = (rows) => [...new Set(rows.map((row) => JSON.stringify(row)))].sort();
+  const payload = [lineId, branchId, asOf, code, size, maxObservationAgeDays, maxMappingAgeDays,
+    sorted(candidates.map(({ id, size, revision, textScore }) => [id, size, revision, textScore])),
+    sorted(observations.filter((row) => row.branchId === branchId && ids.has(row.productId) && row.state === 'verified')
+      .map(({ productId, date, evidenceId, revision }) => [productId, date, evidenceId, revision])),
+    sorted(mappings.filter((row) => code && row.branchId === branchId && row.code === code &&
+      ['verified', 'revoked'].includes(row.state) && day(row.date) !== null && day(row.date) <= day(asOf))
+      .map(({ productId, date, state, evidenceId, revision }) => [productId, date, state, evidenceId, revision])),
+  ];
+  return createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+}
+
 // A review choice must refer to this line and to the same evidence revision.
 // No return value from propose constitutes a confirmation or a price write.
 function reviewedChoice({ proposal, lineId, revision, selection, currentRevision }) {
-  if (revision == null || revision !== currentRevision || lineId !== selection?.lineId ||
+  if (!lineId || revision == null || revision !== currentRevision || lineId !== selection?.lineId ||
       !proposal.ordered.includes(selection?.productId)) return null;
   return selection.productId;
 }
@@ -112,4 +131,26 @@ test('a package-size conflict ranks below unknown size and a correction invalida
   assert.equal(reviewedChoice({ ...review, selection, currentRevision: 3 }), null);
   assert.equal(reviewedChoice({ ...review, selection: { ...selection, lineId: 'line-2' } }), null);
   assert.equal(reviewedChoice({ ...review, selection: { ...selection, productId: 'other' } }), null);
+});
+
+
+test('shadow revalidation ignores unrelated branches and prices but detects relevant corrections', () => {
+  const lineId = 'line-1';
+  const verified = { ...observation('small', 'branch-a', '2026-08-13'), evidenceId: 'o1', revision: '1', price: 1.20 };
+  const original = { ...context, lineId, code: '00024', candidates: [small, large], observations: [verified],
+    mappings: [mapping('small', '2026-08-13')] };
+  const revision = scopedRevision(original);
+  const proposal = propose(original);
+  const selection = { lineId, productId: 'small' };
+  const apply = (updated) => reviewedChoice({ proposal, lineId, revision, selection, currentRevision: scopedRevision(updated) });
+  assert.equal(apply({ ...original, candidates: [large, small],
+    observations: [{ ...verified, price: 1.50 }, observation('small', 'branch-b', '2026-08-14')],
+    mappings: [...original.mappings, mapping('large', '2026-08-14', 'revoked', 'branch-b')],
+  }), 'small');
+  assert.equal(apply({ ...original, mappings: [...original.mappings, mapping('small', '2026-08-14', 'revoked')] }), null);
+  assert.equal(apply({ ...original, mappings: [...original.mappings, mapping('outside-shortlist', '2026-08-14')] }), null);
+  assert.equal(apply({ ...original, candidates: [{ ...small, size: '300 g' }, large] }), null);
+  assert.equal(apply({ ...original, observations: [{ ...verified, revision: '2' }] }), null);
+  assert.equal(apply({ ...original, observations: [{ ...verified, state: 'revoked' }] }), null);
+  assert.equal(apply({ ...original, lineId: 'line-2' }), null);
 });
