@@ -33,3 +33,11 @@ Este repositorio no aprovisiona ni aloja la API.
 
 La subida de tickets y la revisión son las mismas pantallas en ambas
 plataformas. Usa imágenes de prueba sin datos personales.
+
+Para iniciar la carga de una foto, las fichas aceptan la ruta de catálogo de
+la API configurada o la del
+[servidor de imágenes de Open Food Facts][off-images] por HTTPS. Para una URL
+fuera de esas dos fuentes, se mantiene la imagen de sustitución. El cliente no
+añade el token de la API a las peticiones de imágenes del catálogo.
+
+[off-images]: https://openfoodfacts.github.io/documentation/docs/Product-Opener/api/how-to-download-images/
