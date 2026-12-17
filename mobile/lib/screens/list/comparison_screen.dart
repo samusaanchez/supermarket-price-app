@@ -102,7 +102,7 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
       );
     }
 
-    // Encontrar el índice del "mejor" (primer supermercado que tenga todos los productos)
+    // Solo una cesta con precio registrado para cada producto compite por el menor total.
     final mejorIndex = supermercados.indexWhere(
       (s) => (s['productos_disponibles'] as int) == itemsCount,
     );
@@ -143,7 +143,7 @@ class _ResumenCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (mejorIndex < 0) {
-      // Ningún supermercado tiene todos los productos
+      // Prices are observations, not a stock feed.
       return Card(
         margin: const EdgeInsets.only(bottom: 16),
         color: Theme.of(context).colorScheme.errorContainer,
@@ -155,7 +155,7 @@ class _ResumenCard extends StatelessWidget {
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  'Ningún supermercado tiene los $itemsCount productos de tu lista.',
+                  'Ningún supermercado tiene precios para los $itemsCount productos de tu lista.',
                   style: Theme.of(context).textTheme.bodyMedium,
                 ),
               ),
@@ -175,7 +175,7 @@ class _ResumenCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Mejor precio con todos los productos',
+              'Menor total con precios para toda la lista',
               style: Theme.of(context).textTheme.labelMedium,
             ),
             const SizedBox(height: 4),
@@ -234,16 +234,15 @@ class _SupermercadoCard extends StatelessWidget {
           ),
         ),
         title: Text(super_['supermercado_nombre'] as String),
-        subtitle: Row(
+        subtitle: Wrap(
+          spacing: 8,
           children: [
-            Text('$disponibles / $itemsCount productos'),
-            if (faltantes > 0) ...[
-              const SizedBox(width: 8),
+            Text('$disponibles / $itemsCount con precio'),
+            if (faltantes > 0)
               Text(
-                'faltan $faltantes',
+                '$faltantes sin precio',
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
-            ],
           ],
         ),
         trailing: Column(
@@ -251,14 +250,16 @@ class _SupermercadoCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             Text(
-              '${super_['total']} €',
+              disponibles == 0 ? 'Sin precios' : '${super_['total']} €',
               style: Theme.of(context).textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.bold,
                     color: esElMejor ? Theme.of(context).colorScheme.primary : null,
                   ),
             ),
             if (esElMejor)
-              const Text('Mejor', style: TextStyle(fontSize: 11)),
+              const Text('Mejor', style: TextStyle(fontSize: 11))
+            else if (faltantes > 0 && disponibles > 0)
+              const Text('Subtotal', style: TextStyle(fontSize: 11)),
           ],
         ),
         children: items.map((item) {
@@ -272,7 +273,7 @@ class _SupermercadoCard extends StatelessWidget {
             subtitle: Text('${item['marca']} · ${item['tamano']} × $cantidad'),
             trailing: precio == null
                 ? Text(
-                    'No disponible',
+                    'Sin precio registrado',
                     style: TextStyle(color: Theme.of(context).colorScheme.error),
                   )
                 : Column(
