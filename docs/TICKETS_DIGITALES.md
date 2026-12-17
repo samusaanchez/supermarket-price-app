@@ -70,3 +70,27 @@ sube ni copia el archivo, no abre enlaces ni guarda precios. Un PDF sin texto
 pasa al flujo alternativo de OCR. Solo se ha probado con documentos sintéticos:
 no se supone que los formatos de cada cadena sean iguales. Aún no es una opción
 de subida en la app. No añadas PDFs reales a Git ni pegues su borrador en logs.
+
+
+## Medición sintética del OCR de fotos
+
+Desde `backend`, con ImageMagick 7 (`magick`) disponible:
+
+```bash
+node scripts/benchmarkReceiptOcr.js
+```
+
+La prueba solo lee `test/ticket-synthetic.png`. Crea variantes temporales,
+mide importes exactos, importes incorrectos, líneas omitidas y sugerencias
+extra, y borra las imágenes temporales. No usa tickets personales ni guarda
+resultados en la base de datos. Un nombre transformado por el OCR cuenta como
+sugerencia extra y como línea esperada omitida; no se asigna por semejanza.
+
+Medición local del 17/12/2026 con dos productos esperados por variante: PNG,
+JPEG comprimido, contraste bajo y giro de 7° con contraste bajo dieron 2/2. La
+variante de giro de 4° dio 1/2: el OCR perdió el separador decimal del arroz y
+el parser no lo publicó como un importe. Una segunda pasada experimental
+tras enderezar esa misma imagen recuperó 2/2. No hubo importes incorrectos
+en las sugerencias aceptadas por el parser en esta muestra. Es un solo
+recibo inventado, no una medida de éxito en campo. No se añadió ese
+preprocesado al flujo de la app ni se verificó en un iPhone físico.
