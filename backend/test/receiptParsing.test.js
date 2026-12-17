@@ -111,6 +111,19 @@ test('OCR does not substitute explicitly marked reference prices for line prices
   ]);
 });
 
+test('OCR does not promote a reference price after a duplicated measurement multiplier', () => {
+  const { lineas, revision } = analizarLineas([
+    'PERA 0,452 kG Xx 1,99', 'MANZANA 0,500 kg X × 2,50',
+    'CEREAL XX 0,95', 'NARANJA 0,452 kg xx 1,99 0,90',
+  ].join('\n'));
+  assert.deepEqual(lineas, [
+    { texto: 'CEREAL XX', precio: 0.95 },
+    { texto: 'NARANJA 0,452 kg xx 1,99', precio: 0.90 },
+  ]);
+  assert.deepEqual(revision.omitidas, [1, 2].map((linea) => ({ linea, motivo: 'detalle_de_unidad' })));
+  assert.ok(revision.dudas[0].motivos.includes('varios_importes'));
+});
+
 test('OCR notes clearly unreadable amounts without guessing or treating IDs as prices', () => {
   const { lineas, revision } = analizarLineas([
     'PAN 1 29 €', 'YOGUR 1;20', 'LECHE l,20 EUR', 'QUESO 1,2O',
