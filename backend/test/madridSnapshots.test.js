@@ -48,3 +48,16 @@ test('census diff rejects incoherent chain counts but only flags a self-consiste
   assert.equal(report.completitud_verificada, false);
   assert.equal(report.por_estado.ausente_no_confirmada, 2);
 });
+
+
+test('census diff tracks the validated November 2026 archive without trusting a mismatched date', () => {
+  const archive = 'https://datos.madrid.es/dataset/209548-0-censo-locales-historico/resource/209548-881-censo-locales-historico';
+  const before = { ...snapshot('09/12/2026', row('1000')), fuente: archive, filas_sin_fecha_carga: 0 };
+  const after = snapshot('16/12/2026', row('1000'));
+  assert.equal(compare(before, after).fuente_anterior, archive);
+  assert.equal(compare(before, after).fuente_nueva, SOURCE);
+  assert.throws(() => compare({ ...before, fechas_carga: ['30/11/2026'] }, after), /fecha no coincide/);
+  assert.throws(() => compare({ ...before, filas_sin_fecha_carga: 1 }, after), /completa/);
+  const { inputRows } = require('../scripts/importMadridStores');
+  assert.throws(() => inputRows(before, []), /prepare_madrid_import/);
+});
