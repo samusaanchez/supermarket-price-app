@@ -1,0 +1,50 @@
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const { compare } = require('../scripts/compareMadridSnapshots');
+const SOURCE = 'https://datos.madrid.es/dataset/200085-0-censo-locales/resource/200085-5-censo-locales';
+const snapshot = (fecha, ...sucursales) => ({ fuente: SOURCE, crs_origen: 'EPSG:25830', crs_destino: 'EPSG:4326', fechas_carga: [fecha],
+  transformados: sucursales.length, sucursales,
+  por_cadena: Object.fromEntries([...new Set(sucursales.map((r) => r.cadena))]
+    .map((cadena) => [cadena, sucursales.filter((r) => r.cadena === cadena).length])) });
+const row = (id_local, direccion = 'Calle Ficticia 18', fields = {}) => ({ id_local, cadena: 'Cadena ficticia', direccion,
+  lat: 40.45, lng: -3.66, distrito: 'Distrito ficticio', ...fields });
+
+test('census diff distinguishes a new store, minor changes, changed number and absence', () => {
+  const before = snapshot('15/12/2026', row('1001'), row('1002'), row('1004'), row('1005'));
+  const after = snapshot('16/12/2026', row('1003'), row('1002', 'Calle Ficticia 81'),
+    row('1001', ' CALLE FICTICIA 18 ', { lat: 40.45003 }), row('1005'));
+  const result = compare(before, after);
+  assert.deepEqual(result.por_estado, { sin_cambio: 1, alta_para_revision: 1, metadatos_para_revision: 1,
+    identidad_o_ubicacion_para_revision: 1, ausente_no_confirmada: 1 });
+  assert.deepEqual(result.avisos_cobertura, []);
+  assert.equal(result.completitud_verificada, false);
+  assert.equal(result.ausencias_indican_cierre, false);
+  assert.equal(result.escribe_bd, false);
+  assert.equal(result.cambios, undefined);
+  const details = compare(before, after, { includeDetails: true }).cambios;
+  assert.deepEqual(details.map((r) => [r.id_local, r.motivos]), [['1001', ['ajuste_posicion']], ['1002', ['direccion']], ['1003', []], ['1004', []]]);
+  assert.doesNotMatch(JSON.stringify(details), /Calle Ficticia/i);
+});
+
+test('census diff rejects duplicated identities, an incomplete file and unordered dates', () => {
+  const before = snapshot('15/12/2026', row('1001'));
+  assert.throws(() => compare(before, snapshot('16/12/2026', row('1002'), row('1002'))), /repetida/);
+  assert.throws(() => compare(before, { ...snapshot('16/12/2026', row('1002')), transformados: 100 }), /completa/);
+  assert.throws(() => compare(before, snapshot('14/12/2026', row('1002'))), /posterior/);
+});
+
+test('census diff rejects incoherent chain counts but only flags a self-consistent drop', () => {
+  const a = Array.from({ length: 8 }, (_, i) => row(String(1000 + i)));
+  const b = Array.from({ length: 2 }, (_, i) => row(String(2000 + i), undefined, { cadena: 'Otra cadena' }));
+  const before = snapshot('15/12/2026', ...a, ...b);
+  const after = snapshot('16/12/2026', ...a);
+  assert.throws(() => compare(before, { ...after, por_cadena: { 'Cadena ficticia': 10 } }), /conteos por cadena/);
+  assert.throws(() => compare(before, { ...after, crs_origen: 'EPSG:4326' }), /completa/);
+  assert.throws(() => compare(before, { ...after, fechas_carga: ['31/02/2026'] }), /imposible/);
+  const report = compare(before, after);
+  assert.deepEqual(report.avisos_cobertura, [
+    'caida_total_de_al_menos_20_por_ciento', 'alguna_cadena_anterior_ya_no_aparece',
+  ]);
+  assert.equal(report.completitud_verificada, false);
+  assert.equal(report.por_estado.ausente_no_confirmada, 2);
+});
