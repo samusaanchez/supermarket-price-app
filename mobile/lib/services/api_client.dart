@@ -84,12 +84,41 @@ class ApiClient {
 
   static String get _baseUrl => '$origin/api/v1';
 
-  // Construye la URL de una imagen: si es absoluta (http...) la deja,
-  // si es relativa (/uploads/...) le antepone el host del backend.
-  static String imageUrl(String? path) {
-    if (path == null || path.isEmpty) return '';
-    if (path.startsWith('http')) return path;
-    return '$origin$path';
+  static final _localCatalogImage = RegExp(
+    r'^/uploads/[a-zA-Z0-9][a-zA-Z0-9_-]*\.(?:jpe?g|png|webp|gif|bmp|tiff?|heic|heif|avif)$',
+    caseSensitive: false,
+  );
+  static final _offImage = RegExp(
+    r'^/images/products/(?:[0-9]+/)+[a-zA-Z0-9_.-]+\.(?:jpg|jpeg|png|webp)$',
+    caseSensitive: false,
+  );
+
+  static String? imageUrl(String? value) =>
+      value == null || value.isEmpty ? null : resolveCatalogImageUrl(value, origin);
+
+  @visibleForTesting
+  static String? resolveCatalogImageUrl(String value, String apiOrigin) {
+    if (value.length > 1024 || RegExp(r'[\x00-\x20\x7F\\%@]').hasMatch(value)) return null;
+    if (_localCatalogImage.hasMatch(value)) return '$apiOrigin$value';
+    final uri = Uri.tryParse(value);
+    if (uri == null ||
+        !uri.hasAuthority ||
+        uri.host.isEmpty ||
+        uri.port <= 0 ||
+        uri.port > 65535 ||
+        uri.hasQuery ||
+        uri.hasFragment ||
+        (uri.scheme != 'https' && uri.scheme != 'http')) {
+      return null;
+    }
+    if (uri.origin == apiOrigin && _localCatalogImage.hasMatch(uri.path)) {
+      return '$apiOrigin${uri.path}';
+    }
+    if (uri.scheme == 'https' && uri.host == 'images.openfoodfacts.org' &&
+        uri.port == 443 && _offImage.hasMatch(uri.path)) {
+      return uri.toString();
+    }
+    return null;
   }
 
   String? _accessToken;
