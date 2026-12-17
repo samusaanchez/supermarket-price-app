@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
-const { unlink, writeFile, readdir, readFile } = require('node:fs/promises');
+const { unlink, writeFile, readdir, readFile, stat } = require('node:fs/promises');
 const path = require('node:path');
 const { once } = require('node:events');
 const { test } = require('node:test');
@@ -35,7 +35,13 @@ test('las fotos de tickets son privadas y las de catálogo siguen visibles', {
     CREATE TEMP TABLE fotos (url text NOT NULL);
     SET search_path TO pg_temp, pg_catalog;
   `);
-  t.mock.method(pool, 'query', (...args) => client.query(...args));
+  let lastUpload;
+  t.mock.method(pool, 'query', (sql, params) => {
+    if (typeof sql === 'string' && sql.includes('INSERT INTO tickets')) {
+      lastUpload = path.join(PRIVATE_DIR, path.basename(params[1]));
+    }
+    return client.query(sql, params);
+  });
 
   const ticket = randomUUID();
   const legacyName = `test-ticket-${randomUUID()}.png`;
@@ -80,6 +86,17 @@ test('las fotos de tickets son privadas y las de catálogo siguen visibles', {
   assert.equal(response.status, 415);
   assert.equal((await response.json()).error.code, 'FOTO_FORMATO_INVALIDO');
   assert.deepEqual((await readdir(PRIVATE_DIR)).sort(), beforeReject);
+
+  await client.query("ALTER TABLE tickets ADD CONSTRAINT reject_new_receipt CHECK (estado <> 'pendiente') NOT VALID");
+  const rejectedInsert = new FormData();
+  rejectedInsert.set('foto', new Blob([PNG], { type: 'image/png' }), 'sintetico.png');
+  response = await fetch(root + '/api/v1/tickets', { method: 'POST', headers: auth(OWNER), body: rejectedInsert });
+  assert.equal(response.status, 500);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.ok(lastUpload);
+  await assert.rejects(stat(lastUpload), { code: 'ENOENT' });
+  assert.equal((await client.query('SELECT id FROM tickets')).rowCount, 1);
+  await client.query('ALTER TABLE tickets DROP CONSTRAINT reject_new_receipt');
 
   const body = new FormData();
   body.set('foto', new Blob([PNG], { type: 'image/png' }), 'sintetico.png');

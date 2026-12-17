@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { once } = require('node:events');
-const { readFile, unlink } = require('node:fs/promises');
+const { readFile, stat, unlink } = require('node:fs/promises');
 const path = require('node:path');
 const { test } = require('node:test');
 const sharp = require('sharp');
@@ -62,7 +62,13 @@ test('the catalog route publishes only the clean derived image', {
     SET search_path TO pg_temp, pg_catalog;`);
   const product = randomUUID();
   await client.query('INSERT INTO productos VALUES ($1)', [product]);
-  t.mock.method(pool, 'query', (...args) => client.query(...args));
+  let lastDerivative;
+  t.mock.method(pool, 'query', (sql, params) => {
+    if (typeof sql === 'string' && sql.includes('INSERT INTO fotos')) {
+      lastDerivative = path.join(UPLOAD_DIR, path.basename(params[2]));
+    }
+    return client.query(sql, params);
+  });
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise((resolve) => server.close(resolve)));
@@ -80,6 +86,14 @@ test('the catalog route publishes only the clean derived image', {
   assert.equal((await uploadImage('image/jpeg', null)).status, 400);
   assert.equal((await uploadImage('image/jpeg', randomUUID())).status, 404);
   assert.equal((await client.query('SELECT * FROM fotos')).rowCount, 0);
+  await client.query("ALTER TABLE fotos ADD CONSTRAINT reject_new_photo CHECK (estado <> 'pendiente') NOT VALID");
+  const rejected = await uploadImage();
+  assert.equal(rejected.status, 500);
+  assert.equal(rejected.headers.get('cache-control'), 'no-store');
+  assert.ok(lastDerivative);
+  await assert.rejects(stat(lastDerivative), { code: 'ENOENT' });
+  assert.equal((await client.query('SELECT * FROM fotos')).rowCount, 0);
+  await client.query('ALTER TABLE fotos DROP CONSTRAINT reject_new_photo');
   const response = await uploadImage();
   assert.equal(response.status, 201);
   assert.equal(response.headers.get('cache-control'), 'no-store');

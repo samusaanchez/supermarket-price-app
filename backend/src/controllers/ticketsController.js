@@ -99,6 +99,7 @@ async function create(req, res) {
   }
 
   const fotoUrl = PRIVATE_PREFIX + req.file.filename;
+  let ticket;
 
   try {
     if (!await validateImagePrefix(req.file.path, req.file.mimetype)) {
@@ -113,7 +114,8 @@ async function create(req, res) {
        RETURNING id, estado, foto_url, created_at`,
       [req.userId, fotoUrl]
     );
-    return res.status(201).json({ ticket: publicTicket(rows[0]) });
+    ticket = rows[0];
+    if (!ticket) throw new Error('Missing saved ticket');
   } catch (err) {
     await unlink(req.file.path).catch((cleanupError) => {
       if (cleanupError.code !== 'ENOENT') console.error('No se pudo limpiar la foto del ticket:', cleanupError.code);
@@ -123,6 +125,9 @@ async function create(req, res) {
       error: { code: 'ERROR_INTERNO', message: 'Algo falló' },
     });
   }
+
+  // A response failure after a successful insert must not remove the saved photo.
+  return res.status(201).json({ ticket: publicTicket(ticket) });
 }
 
 // GET /tickets  (lista de mis tickets)
