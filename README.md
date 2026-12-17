@@ -18,7 +18,7 @@ tickets debe verificarse antes de abrir la aplicación a usuarios.
 
 ## Ejecutar en local
 
-Necesitas Node.js, PostgreSQL 14+ (con `pg_trgm` y `unaccent`) y Flutter con
+Necesitas Node.js 22 o posterior, PostgreSQL 14+ (con `pg_trgm` y `unaccent`) y Flutter con
 Dart 3.12.2 o una versión 3.x compatible con `mobile/pubspec.yaml`.
 
 ```bash
