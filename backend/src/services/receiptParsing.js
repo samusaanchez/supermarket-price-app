@@ -2,7 +2,7 @@ const NON_PRODUCT = /\b(TOTAL|SUBTOTAL|IVA|BASE IMPONIBLE|CUOTA|TARJETA|BANCARIA
 const DISCOUNT = /^(?:DESCUENTO|DTO\.?|CUPON|AHORRO|PROMOCION)\b/i;
 const PAYMENT_LINE = /^(?:A PAGAR|PAGADO|PAGO CON|BIZUM|SU VUELTA|DEVOLUCION|SALDO|PUNTOS|N[.º°]? ARTICULOS)\b/i;
 // Match only a whole settlement label followed directly by an amount.
-const SETTLEMENT_AMOUNT = /^(?:PAGO MOVIL|COBRADO|ENTREGADO|A DEVOLVER|METALICO ENTREGADO)(?:\s*:\s*|\s+)[+\-−]?\s*\d+[.,]\d{2}\s*(?:€|EUR)?$/i;
+const SETTLEMENT_AMOUNT = /^(?:PAGO MOVIL|COBRADO|ENTREGADO|A DEVOLVER|PAGO EN METALICO|METALICO (?:ENTREGADO|RECIBIDO)|(?:ENTREGADO|RECIBIDO) EN METALICO|VUELTO(?: ENTREGADO| RECIBIDO)?)(?:\s*:\s*|\s+)[+\-−]?\s*\d+[.,]\d{2}\s*(?:€|EUR)?$/i;
 const SAVINGS_LINE = /^(?:HA AHORRADO|VALE DESCUENTO)\b/i;
 const WEIGHT_DETAIL = /\b\d+(?:[.,]\d+)?\s*(?:kg|g)\b/i;
 const OFFER_DETAIL = /\b(?:DTO|OFERTA|PROMOCION|\d+[aª]?\s+UNIDAD|\d+\s*[x×]\s*\d+)\b/i;
@@ -110,7 +110,10 @@ function findDate(header, today) {
   const found = new Set();
   for (const line of header) {
     if (NOT_PURCHASE_DATE.test(normalize(line))) continue;
-    const markers = line.matchAll(/\b(?:(\d{4})-(\d{2})-(\d{2})|(\d{1,2})([/\-])(\d{1,2})\5(\d{4}|\d{2}))\b/g);
+    // Dots can appear in codes and amounts. Accept this format only when labelled as a date.
+    const dateLine = line.replace(/^(FECHA(?: DE COMPRA)?(?:\s*:\s*|\s+))(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})(?=\s|$)/i,
+      '$1$2/$3/$4');
+    const markers = dateLine.matchAll(/\b(?:(\d{4})-(\d{2})-(\d{2})|(\d{1,2})([/\-])(\d{1,2})\5(\d{4}|\d{2}))\b/g);
     for (const [, isoYear, isoMonth, isoDay, day, , month, year] of markers) {
       if (year?.length === 2) return null;
       const date = `${isoYear ?? year}-${(isoMonth ?? month).padStart(2, '0')}-${(isoDay ?? day).padStart(2, '0')}`;
@@ -135,7 +138,10 @@ const HOUSE_NUMBER = /(?:^|\s)\d{1,4}(?:\s*[A-Z])?(?=\s|[,.)]|$)/;
 function findChain(lines) {
   const brands = new Set();
   for (const value of lines) {
-    const signature = value.replace(/[.,]/g, ' ').trim().replace(/\s+/g, ' ');
+    // Recognize a decorated standalone title, not a merchant name inside prose.
+    const banner = /^(?:[A-Z]\s+)?([*\s\u2013\u2014-]+)(.*?)([*\s\u2013\u2014-]+)$/.exec(value);
+    const title = banner?.[1].includes('*') && banner[3].includes('*') ? banner[2] : value;
+    const signature = title.replace(/[.,]/g, ' ').trim().replace(/\s+/g, ' ');
     for (const brand of [...CHAINS, 'Dia']) {
       const pattern = new RegExp(`^(?:(?:SUPER|HIPER)MERCADOS? )?${normalize(brand)}${MERCHANT_VARIANTS[brand] ?? ''}${MERCHANT_TAIL}$`);
       if (pattern.test(signature)) brands.add(brand);
