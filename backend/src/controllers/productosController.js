@@ -3,8 +3,21 @@ const pool = require('../db/pool');
 const DEFAULT_PER_PAGE = 20;
 const MAX_PER_PAGE = 100;
 
+function branchQueryId(rawStore) {
+  if (rawStore === undefined) return undefined;
+  if (typeof rawStore !== 'string' || rawStore !== rawStore.trim() ||
+      !/^[1-9][0-9]{0,9}$/.test(rawStore) || Number(rawStore) > 2147483647) return null;
+  return Number(rawStore);
+}
+
+function invalidBranch(res) {
+  return res.status(400).json({ error: { code: 'SUPERMERCADO_INVALIDO', message: 'Indica un identificador de supermercado válido.' } });
+}
+
 async function list(req, res) {
-  const supermercadoId = parseInt(req.query.supermercado_id, 10);
+  const supermercadoId = branchQueryId(req.query.supermercado_id);
+  if (supermercadoId === null) return invalidBranch(res);
+  const tieneSuper = supermercadoId !== undefined;
   const categoriaId = parseInt(req.query.categoria_id, 10);
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
   const perPage = Math.min(
@@ -21,10 +34,11 @@ async function list(req, res) {
     filtros.push(`p.categoria_id = $${params.length}`);
   }
 
-  if (!isNaN(supermercadoId)) {
+  if (tieneSuper) {
     params.push(supermercadoId);
     filtros.push(`EXISTS (
       SELECT 1 FROM precios pr
+      JOIN supermercados s ON s.id = pr.supermercado_id AND s.activo = TRUE
       WHERE pr.producto_id = p.id AND pr.supermercado_id = $${params.length}
     )`);
   }
@@ -73,7 +87,7 @@ async function list(req, res) {
          (SELECT COUNT(*) FROM valoraciones v WHERE v.producto_id = p.id)
             AS valoraciones_total,
          p.confianza_promedio, p.categoria_id,
-         ${!isNaN(supermercadoId) ? `
+         ${tieneSuper ? `
          (SELECT pr.precio FROM precios pr
           WHERE pr.producto_id = p.id AND pr.supermercado_id = $${params.length - 2}) AS precio_actual,
          (SELECT pr.fecha_actualizacion FROM precios pr
@@ -193,14 +207,10 @@ async function buscar(req, res) {
     return res.status(400).json({ error: { code: 'QUERY_INVALIDA', message: 'Usa un texto de hasta 200 caracteres.' } });
   }
 
-  const rawStore = req.query.supermercado_id;
-  const tieneSuper = rawStore !== undefined;
   // An invalid explicit branch must not become an unrestricted search.
-  if (tieneSuper && (typeof rawStore !== 'string' || rawStore !== rawStore.trim() ||
-      !/^[1-9][0-9]{0,9}$/.test(rawStore) || Number(rawStore) > 2147483647)) {
-    return res.status(400).json({ error: { code: 'SUPERMERCADO_INVALIDO', message: 'Indica un identificador de supermercado válido.' } });
-  }
-  const supermercadoId = tieneSuper ? Number(rawStore) : null;
+  const supermercadoId = branchQueryId(req.query.supermercado_id);
+  if (supermercadoId === null) return invalidBranch(res);
+  const tieneSuper = supermercadoId !== undefined;
 
   try {
     const params = [q];
@@ -218,6 +228,7 @@ async function buscar(req, res) {
         (SELECT pr.fecha_actualizacion FROM precios pr
           WHERE pr.producto_id = p.id AND pr.supermercado_id = $2) AS fecha_precio`;
       filtroSuper = `AND EXISTS (SELECT 1 FROM precios pr
+                       JOIN supermercados s ON s.id = pr.supermercado_id AND s.activo = TRUE
                        WHERE pr.producto_id = p.id AND pr.supermercado_id = $2)`;
     }
 
