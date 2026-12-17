@@ -8,7 +8,7 @@ WHERE producto_id IN (SELECT id FROM productos WHERE nombre = 'Leche entera');
 
 -- Reinsertamos, esta vez uniendo también por marca.
 INSERT INTO precios (producto_id, supermercado_id, precio, usuario_id, confianza_usuario, fuente)
-SELECT p.id, s.id, precio, '792a69d8-1993-416a-ac9d-63b842c4e1d2', 50, 'manual'
+SELECT p.id, s.id, precio, NULL::uuid, 50, 'manual'
 FROM (VALUES
   ('Hacendado',                   1, 0.85::numeric),
   ('Central Lechera Asturiana',   2, 1.15),
