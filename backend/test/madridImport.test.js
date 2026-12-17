@@ -17,6 +17,14 @@ test('Madrid import requires explicit review and official source for the same ch
   await assert.rejects(importStores(client, input(row), [{ ...proof('9001'), evidencia_url: 'https://www.dia.es' }]), /dominio oficial/);
 });
 
+test('duplicate municipal identifiers fail preflight without an SQL write', async () => {
+  const candidateA = candidate('9101', 40.415, -3.700);
+  const candidateB = { ...candidateA, direccion: 'Calle Ficticia 12' };
+  const client = { query: () => { throw new Error('SQL should not run'); } };
+  await assert.rejects(importStores(client, input(candidateA, candidateB), [proof('9101')]), /Identificador municipal repetido/);
+  await assert.rejects(importStores(client, input(candidateA), [proof('9101'), proof('9101')]), /id_local único/);
+});
+
 test('Madrid pilot is read-only by default, idempotent, and preserves existing stores', {
   skip: !DB && 'Configura MADRID_IMPORT_TEST_DB con un PostgreSQL de pruebas',
 }, async (t) => {
