@@ -83,4 +83,20 @@ Usa `RECEIPT_OCR_SMOKE=1` para probar también Tesseract con una imagen ficticia
 en el primer uso puede necesitar bajar los datos del idioma. El OCR propone
 líneas y el ticket debe seguir pendiente hasta la revisión y confirmación.
 
+### Ciclo completo con un ticket sintético
+
+Crea una base PostgreSQL local **vacía y desechable** cuyo nombre empiece por
+`receipt_smoke_`. Usa una cuenta local que pueda activar `pg_trgm` y `unaccent`.
+Desde `backend`, apunta a esa base y ejecuta la prueba:
+
+```bash
+RECEIPT_FLOW_SMOKE_DB=postgresql://usuario@127.0.0.1:5432/receipt_smoke_local \
+  node --test test/receiptFlowSmoke.test.js
+```
+
+La prueba se salta por defecto, rechaza bases que no estén vacías y no elimina
+bases. Ejecuta las migraciones y comprueba por HTTP registro, subida privada,
+OCR y confirmación del precio para una única sucursal. Usa una base vacía nueva
+en cada ejecución. No uses una copia con datos de usuarios.
+
 Open Food Facts se consulta por código de barras. No interviene en el OCR.
