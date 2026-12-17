@@ -5,12 +5,13 @@ const { unlink } = require('node:fs/promises');
 const { PRIVATE_PREFIX, locateReceiptPhoto, publicTicket } = require('../services/receiptPhotos');
 
 const { analizarLineas, parsearCabecera } = require('../services/receiptParsing');
-const { BUSY, createOcrGate } = require('../services/ocrCapacity');
+const { BUSY, createOcrGate, createOcrBudget } = require('../services/ocrCapacity');
 const { UUID, confirmationInput, ReceiptInputError } = require('../services/receiptConfirmation');
 const { matchingRows, matchRows, MAX_LINES } = require('../services/receiptMatching');
 const { validateImagePrefix } = require('../services/receiptImageType');
 
 const recognizeOneReceipt = createOcrGate();
+const reserveOcrAttempt = createOcrBudget();
 
 // POST /tickets/:id/ocr  (lee la foto del ticket con Tesseract y devuelve líneas)
 async function ocr(req, res) {
@@ -38,7 +39,10 @@ async function ocr(req, res) {
     const filePath = path.join(foto.directory, foto.filename);
 
     // OCR uses the bundled Spanish model or an explicitly configured local model.
-    const result = await recognizeOneReceipt(() => ocrWorker.recognizeReceipt(filePath));
+    const result = await recognizeOneReceipt(() => ocrWorker.recognizeReceipt(filePath, {
+      // This callback runs only after ownership, capacity, file and language checks pass.
+      beforeStart: () => reserveOcrAttempt(req.userId),
+    }));
     if (result === BUSY) {
       return res.set('Retry-After', '10').status(503).json({
         error: { code: 'OCR_OCUPADO', message: 'El lector de tickets está ocupado. Vuelve a intentarlo en unos segundos.' },
@@ -50,6 +54,15 @@ async function ocr(req, res) {
 
     return res.json({ lineas, cabecera, revision });
   } catch (err) {
+    if (err.code === 'OCR_FOTO_NO_ENCONTRADA') {
+      return res.status(404).json({ error: { code: 'NO_ENCONTRADO', message: 'Foto no encontrada' } });
+    }
+    if (err.code === 'OCR_LIMITE_USUARIO') {
+      return res.set('Retry-After', String(err.retryAfter)).status(429).json({ error: {
+        code: err.code,
+        message: 'Has hecho varias lecturas seguidas. Espera un momento o añade las líneas a mano.',
+      } });
+    }
     if (err.code === 'OCR_IDIOMA_NO_DISPONIBLE') {
       return res.status(503).json({ error: {
         code: err.code,
