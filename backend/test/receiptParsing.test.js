@@ -179,6 +179,27 @@ test('OCR only suggests an unambiguous header date and uses the Madrid day', () 
 });
 
 
+test('OCR vetoes a header date only on clear conflicting purchase-date evidence outside the header', () => {
+  const now = new Date('2026-12-17T10:00:00Z');
+  const products = Array.from({ length: 15 }, (_, i) => `ZUMO NUBE-${String.fromCharCode(65 + i)} 1,94`);
+  const receipt = (header, ...footer) => ['TIENDA FICTICIA', header, ...products, 'TOTAL 29,10', ...footer].join('\n');
+  const proposals = (text) => parsearLineas(text);
+  const date = (text) => parsearCabecera(text, now).fecha;
+  const header = 'FECHA DE COMPRA: 05/12/2026 23:58';
+  const conflicting = receipt(header, 'FECHA DE COMPRA: 06/12/2026 00:03');
+  assert.equal(date(receipt(header)), '2026-12-05');
+  assert.equal(date(receipt(header, 'VÁLIDO HASTA 06/12/2026', 'FECHA DE DEVOLUCIÓN 06/12/2026')), '2026-12-05');
+  assert.equal(date(receipt(header, '06/12/2026 00:03')), '2026-12-05');
+  assert.equal(date(receipt(header, 'FECHA DE COMPRA: 06/12/2026 PARA DEVOLUCIÓN')), '2026-12-05');
+  assert.equal(date(receipt(header, 'FECHA DE COMPRA: 06/12/26')), '2026-12-05');
+  assert.equal(date(receipt(header, 'FECHA DE COMPRA: 5.12.2026')), '2026-12-05');
+  assert.equal(date(receipt('SIN FECHA', 'FECHA DE COMPRA: 05/12/2026')), null);
+  assert.equal(date(conflicting), null);
+  assert.deepEqual(proposals(conflicting), proposals(receipt(header)));
+  assert.equal(proposals(conflicting).length, 15);
+});
+
+
 test('OCR flips the suggested day at Madrid midnight in summer and winter', () => {
   const cases = [
     ['2026-07-15', '2026-07-14T21:59:59.999Z', '2026-07-14T22:00:00.000Z'],
