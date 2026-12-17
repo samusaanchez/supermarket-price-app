@@ -1,27 +1,39 @@
 const pool = require('../db/pool');
+const { UUID } = require('../services/receiptConfirmation');
+
+function databaseCode(error) {
+  return typeof error?.code === 'string' && /^[A-Z0-9]{5}$/.test(error.code)
+    ? error.code : 'ERROR_INTERNO';
+}
 
 // POST /reclamaciones  (reportar un precio o una foto incorrectos)
 async function crear(req, res) {
-  const tipo = req.body.tipo;
-  const precioId = req.body.precio_id || null;
-  const fotoId = req.body.foto_id || null;
-  const motivo = (req.body.motivo || '').trim() || null;
-
+  const body = req.body;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return res.status(400).json({ error: { code: 'DATOS_INVALIDOS', message: 'Envía los datos de la reclamación.' } });
+  }
+  const { tipo, precio_id: precioId, foto_id: fotoId, motivo: text } = body;
   if (tipo !== 'precio' && tipo !== 'foto') {
     return res.status(400).json({
       error: { code: 'TIPO_INVALIDO', message: 'tipo debe ser "precio" o "foto"' },
     });
   }
-  if (tipo === 'precio' && !precioId) {
+  const [target, field, other] = tipo === 'precio'
+    ? [precioId, 'precio_id', fotoId] : [fotoId, 'foto_id', precioId];
+  if (target == null || target === '') {
     return res.status(400).json({
-      error: { code: 'OBJETIVO_REQUERIDO', message: 'Falta precio_id' },
+      error: { code: 'OBJETIVO_REQUERIDO', message: `Falta ${field}` },
     });
   }
-  if (tipo === 'foto' && !fotoId) {
+  if (other != null || typeof target !== 'string' || !UUID.test(target)) {
     return res.status(400).json({
-      error: { code: 'OBJETIVO_REQUERIDO', message: 'Falta foto_id' },
+      error: { code: 'ID_INVALIDO', message: `Envía solo un ${field} válido.` },
     });
   }
+  if (text != null && (typeof text !== 'string' || text.includes('\0'))) {
+    return res.status(400).json({ error: { code: 'MOTIVO_INVALIDO', message: 'El motivo debe ser texto.' } });
+  }
+  const motivo = text?.trim() || null;
 
   try {
     // El objetivo debe existir.
@@ -60,7 +72,7 @@ async function crear(req, res) {
         error: { code: 'ID_INVALIDO', message: 'El id no es válido' },
       });
     }
-    console.error('Error creando reclamación:', err);
+    console.error('Error creando reclamación:', databaseCode(err));
     return res.status(500).json({
       error: { code: 'ERROR_INTERNO', message: 'Algo falló' },
     });
@@ -79,7 +91,7 @@ async function listMias(req, res) {
     );
     return res.json({ reclamaciones: rows });
   } catch (err) {
-    console.error('Error listando reclamaciones:', err);
+    console.error('Error listando reclamaciones:', databaseCode(err));
     return res.status(500).json({
       error: { code: 'ERROR_INTERNO', message: 'Algo falló' },
     });
