@@ -24,6 +24,7 @@ class MapScreen extends StatefulWidget {
 class _MapScreenState extends State<MapScreen> {
   List<Map<String, dynamic>> _supermercados = [];
   bool _loading = true;
+  bool _findingLocation = false;
   String? _error;
   final MapController _mapController = MapController();
   Position? _miPosicion;
@@ -55,8 +56,6 @@ class _MapScreenState extends State<MapScreen> {
         _supermercados = lista;
         _loading = false;
       });
-      // No bloqueante: intenta localizar en paralelo, sin cortar la carga
-      _intentarLocalizar(silent: true);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -66,25 +65,29 @@ class _MapScreenState extends State<MapScreen> {
     }
   }
 
-  Future<void> _intentarLocalizar({bool silent = false}) async {
+  Future<void> _intentarLocalizar() async {
+    if (_loading || _error != null || _findingLocation) return;
+    setState(() => _findingLocation = true);
     try {
       final pos = await context.read<LocationService>().current();
       if (!mounted) return;
       setState(() => _miPosicion = pos);
       _mapController.move(LatLng(pos.latitude, pos.longitude), 15);
     } on LocationDeniedException catch (e) {
-      if (silent || !mounted) return;
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(e.message)),
       );
     } catch (_) {
-      if (silent || !mounted) return;
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('No se pudo obtener tu ubicación')),
       );
+    } finally {
+      if (mounted) setState(() => _findingLocation = false);
     }
   }
-  
+
   void _abrirDetalle(int id, String nombre) {
     Navigator.push(
       context,
@@ -157,7 +160,9 @@ class _MapScreenState extends State<MapScreen> {
       ),
       body: _buildBody(),
       floatingActionButton: FloatingActionButton(
-        onPressed: () => _intentarLocalizar(),
+        onPressed: _loading || _error != null || _findingLocation
+            ? null
+            : _intentarLocalizar,
         tooltip: 'Centrarme',
         child: const Icon(Icons.my_location),
       ),
