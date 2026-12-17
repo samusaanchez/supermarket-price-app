@@ -166,4 +166,40 @@ test('real HTTP cycle: upload a synthetic receipt, review it and publish a branc
   assert.equal((await request(`/tickets/${ticket.id}/confirmar`, { method: 'POST', body, bearer })).status, 409);
   const history = await conn.query('SELECT producto_id, supermercado_id, precio FROM precios_historico WHERE producto_id = ANY($1::uuid[])', [product.rows.map(({ id }) => id)]);
   assert.deepEqual(history.rows, [{ producto_id: productId, supermercado_id: branchId, precio: '1.29' }]);
+
+  await t.test('contradictory purchase dates stay unset without blocking a branch-local confirmation', async () => {
+    const { rows: [{ id: juice }] } = await conn.query(`INSERT INTO productos (nombre, marca, tamano, presentacion)
+      VALUES ('ZUMO', 'LUNA', 'Formato sintético', 'BRIK') RETURNING id`);
+    await conn.query(`INSERT INTO precios (producto_id, supermercado_id, precio, fuente) VALUES
+      ($1,$2,1.49,'manual'), ($1,$3,1.59,'manual')`, [juice, branchId, otherBranchId]);
+    const initial = await snapshot();
+    const secondImage = await readFile(path.join(__dirname, 'ticket-date-conflict-synthetic.png'));
+    const secondPayload = new FormData();
+    secondPayload.set('foto', new Blob([secondImage], { type: 'image/png' }), 'ticket-fecha-dudosa.png');
+    const secondUpload = await request('/tickets', { method: 'POST', body: secondPayload, bearer });
+    assert.equal(secondUpload.status, 201);
+    const { ticket: second } = await secondUpload.json();
+    const secondLocation = await conn.query('SELECT foto_url FROM tickets WHERE id = $1', [second.id]);
+    const secondFile = locateReceiptPhoto(secondLocation.rows[0].foto_url);
+    assert.ok(secondFile);
+    t.after(() => unlink(path.join(secondFile.directory, secondFile.filename)));
+    const read = await request(`/tickets/${second.id}/ocr`, { method: 'POST', bearer });
+    assert.equal(read.status, 200);
+    const result = await read.json();
+    assert.deepEqual(result.cabecera, { cadena: 'Lidl', direccion: 'CALLE CIRCUITO FICTICIO 28', fecha: null });
+    assert.deepEqual(result.lineas, [{ texto: 'ZUMO LUNA', precio: 1.39 }]);
+    assert.deepEqual(await snapshot(), initial);
+    // A human can confirm the product and branch independently of the missing date.
+    const confirmedWithoutDate = await request(`/tickets/${second.id}/confirmar`, { method: 'POST', bearer, body: {
+      supermercado_id: branchId, items: [{ producto_id: juice, texto_ocr: result.lineas[0].texto, precio: 1.39 }],
+    } });
+    assert.equal(confirmedWithoutDate.status, 200);
+    assert.equal((await confirmedWithoutDate.json()).precios_actualizados, 1);
+    assert.deepEqual((await conn.query('SELECT supermercado_id, fecha_compra, estado FROM tickets WHERE id = $1', [second.id])).rows,
+      [{ supermercado_id: branchId, fecha_compra: null, estado: 'completado' }]);
+    const branchChanged = (row) => row.producto_id === juice && row.supermercado_id === branchId;
+    const updated = await snapshot();
+    assert.deepEqual(updated.filter((row) => !branchChanged(row)), initial.filter((row) => !branchChanged(row)));
+    assert.equal(updated.find(branchChanged).precio, '1.39');
+  });
 });
