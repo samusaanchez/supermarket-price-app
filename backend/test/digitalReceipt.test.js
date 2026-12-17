@@ -29,3 +29,36 @@ test('private PDF preview rejects non-PDF bytes and large inputs', async (t) => 
   await fs.truncate(file, 5 * 1024 * 1024 + 1);
   assert.throws(() => preview(file), /5 MiB/);
 });
+
+// Assemble a synthetic document and compute offsets before writing its xref table.
+function emptyPdf(pageCount) {
+  const pages = Array.from({ length: pageCount }, (_, i) => 3 + i);
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    `<< /Type /Pages /Count ${pageCount} /Kids [${pages.map((id) => `${id} 0 R`).join(' ')}] >>`,
+    ...pages.map(() => '<< /Type /Page /Parent 2 0 R /Resources << >> /MediaBox [0 0 100 100] >>'),
+  ];
+  let pdf = '%PDF-1.4\n';
+  const offsets = [];
+  for (const [i, object] of objects.entries()) {
+    offsets.push(Buffer.byteLength(pdf));
+    pdf += `${i + 1} 0 obj\n${object}\nendobj\n`;
+  }
+  const xref = Buffer.byteLength(pdf);
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const offset of offsets) pdf += `${String(offset).padStart(10, '0')} 00000 n \n`;
+  return Buffer.from(`${pdf}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+}
+
+test('private PDF preview requests OCR if no text and rejects more than five pages', {
+  skip: !available && 'Install Poppler for the PDF test',
+}, async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'receipt-pages-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const blank = path.join(dir, 'blank.pdf');
+  const long = path.join(dir, 'six-pages.pdf');
+  await fs.writeFile(blank, emptyPdf(1));
+  await fs.writeFile(long, emptyPdf(6));
+  assert.equal(preview(blank).status, 'needs_ocr');
+  assert.throws(() => preview(long), /entre 1 y 5 páginas/);
+});
