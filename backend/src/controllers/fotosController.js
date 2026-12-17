@@ -80,7 +80,7 @@ async function listar(req, res) {
 
   try {
     const { rows } = await pool.query(
-      `SELECT id, producto_id, usuario_id, url, estado,
+      `SELECT id, producto_id, usuario_id = $2 AS es_mia, url, estado,
               votos_positivos, votos_negativos, created_at
        FROM fotos
        WHERE producto_id = $1
@@ -88,7 +88,7 @@ async function listar(req, res) {
          (estado = 'verificada') DESC,
          (votos_positivos - votos_negativos) DESC,
          created_at DESC`,
-      [productoId]
+      [productoId, req.userId]
     );
     return res.json({ fotos: rows });
   } catch (err) {
