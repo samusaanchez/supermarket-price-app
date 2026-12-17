@@ -156,6 +156,7 @@ void main() {
     addTearDown(provider.dispose);
     await provider.bootstrap();
     expect(provider.status, AuthStatus.unauthenticated);
+    expect(provider.canRetrySavedSession, isFalse);
     expect(await storage.read(key: 'access_token'), isNull);
     expect(await storage.read(key: 'refresh_token'), isNull);
   });
@@ -172,6 +173,87 @@ void main() {
       expect(provider.status, AuthStatus.unauthenticated);
       expect(provider.lastError, isNotNull);
       expect(await storage.read(key: 'refresh_token'), 'refresh');
+      expect(provider.canRetrySavedSession, isTrue);
+    },
+  );
+
+  test(
+    'explicit retry restores a saved session once without a password',
+    () async {
+      final ready = Completer<http.Response>();
+      final retryStarted = Completer<void>();
+      var reads = 0;
+      final api = ApiClient(
+        client: MockClient((request) async {
+          expect(request.method, 'GET');
+          expect(request.url.path, '/api/v1/auth/me');
+          if (++reads == 1) return rejected(503);
+          retryStarted.complete();
+          return ready.future;
+        }),
+      );
+      final provider = AuthProvider(AuthService(api, storage: storage));
+      addTearDown(provider.dispose);
+      await provider.bootstrap();
+      expect(provider.canRetrySavedSession, isTrue);
+      expect(reads, 1);
+      final retry = provider.retrySavedSession();
+      await retryStarted.future;
+      expect(provider.restoringSavedSession, isTrue);
+      await provider.retrySavedSession();
+      expect(
+        await provider.login(
+          email: 'other@example.invalid',
+          password: 'not-used',
+        ),
+        isFalse,
+      );
+      expect(reads, 2);
+      ready.complete(
+        jsonResponse(200, {
+          'user': {'id': 'synthetic'},
+        }),
+      );
+      await retry;
+      expect(provider.status, AuthStatus.authenticated);
+      expect(provider.user?['id'], 'synthetic');
+      expect(provider.restoringSavedSession, isFalse);
+      expect(provider.canRetrySavedSession, isFalse);
+      expect(await storage.read(key: 'refresh_token'), 'refresh');
+    },
+  );
+
+  test(
+    'logging out during a retry prevents the old session from returning',
+    () async {
+      final pending = Completer<http.Response>();
+      final started = Completer<void>();
+      var reads = 0;
+      final api = ApiClient(
+        client: MockClient((request) async {
+          if (++reads == 1) return rejected(503);
+          started.complete();
+          return pending.future;
+        }),
+      );
+      final provider = AuthProvider(AuthService(api, storage: storage));
+      addTearDown(provider.dispose);
+      await provider.bootstrap();
+      final restore = provider.retrySavedSession();
+      await started.future;
+      await provider.logout();
+      pending.complete(
+        jsonResponse(200, {
+          'user': {'id': 'old'},
+        }),
+      );
+      await restore;
+      expect(provider.status, AuthStatus.unauthenticated);
+      expect(provider.user, isNull);
+      expect(provider.canRetrySavedSession, isFalse);
+      await provider.retrySavedSession();
+      expect(reads, 2);
+      expect(await storage.read(key: 'refresh_token'), isNull);
     },
   );
 
