@@ -14,6 +14,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
 
 test('las fotos de tickets son privadas y las de catálogo siguen visibles', {
   skip: !DATABASE && 'Configura RECEIPT_PHOTO_TEST_DB con un PostgreSQL de pruebas',
+  timeout: 20000,
 }, async (t) => {
   process.env.JWT_SECRET = 'clave-local-sintetica-de-pruebas-jwt';
   const pool = require('../src/db/pool');
@@ -91,10 +92,30 @@ test('las fotos de tickets son privadas y las de catálogo siguen visibles', {
   assert.equal((await fetch(root + created.foto_url, { headers: auth(OTHER) })).status, 404);
   assert.equal((await fetch(root + `/uploads/${filename}`)).status, 404);
 
+  const ocrUrl = `${root}/api/v1/tickets/${created.id}/ocr`;
+  const engine = require('../src/services/ocrWorkerClient');
+  let markStarted;
+  const started = new Promise((resolve) => { markStarted = resolve; });
+  let finishJob;
+  const running = new Promise((resolve) => { finishJob = resolve; });
+  const mock = t.mock.method(engine, 'recognizeReceipt', () => { markStarted(); return running; });
+  const firstRead = fetch(ocrUrl, { method: 'POST', headers: auth(OWNER) });
+  try {
+    await Promise.race([started, firstRead.then(() => { throw new Error('Expected an active OCR job'); })]);
+    const busy = await fetch(ocrUrl, { method: 'POST', headers: auth(OWNER) });
+    assert.equal(busy.status, 503);
+    assert.equal(busy.headers.get('retry-after'), '10');
+    assert.equal(busy.headers.get('cache-control'), 'no-store');
+    assert.equal((await busy.json()).error.code, 'OCR_OCUPADO');
+  } finally {
+    finishJob('LECHE 1,29');
+    assert.equal((await firstRead).status, 200);
+    mock.mock.restore();
+  }
+
   if (process.env.RECEIPT_OCR_SMOKE === '1') {
     const synthetic = await readFile(path.join(__dirname, 'ticket-synthetic.png'));
     await writeFile(privateFile, synthetic);
-    const ocrUrl = `${root}/api/v1/tickets/${created.id}/ocr`;
     assert.equal((await fetch(ocrUrl, { method: 'POST', headers: auth(OTHER) })).status, 404);
     response = await fetch(ocrUrl, { method: 'POST', headers: auth(OWNER) });
     assert.equal(response.status, 200);
