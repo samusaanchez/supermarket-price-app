@@ -10,7 +10,8 @@
   solo. Se necesita el paso de confirmación.
 - Integración de catálogo con Open Food Facts por código de barras.
 - Fotos de tickets privadas por propietario en el backend. Las fotos del
-  catálogo conservan su ruta pública.
+  catálogo conservan su ruta pública; las subidas nuevas solo sirven la
+  copia recodificada sin metadatos del original.
 
 ## Prioridades, sin cambiar pantallas
 
@@ -21,9 +22,10 @@
    cabeceras. Ampliar la muestra con tickets de varias cadenas, distintos
    formatos y fotos tomadas con iPhone. Medir por separado las coincidencias
    del producto y del importe; una lectura no sustituye la revisión.
-3. **iPhone y web.** Ambos clientes llaman al OCR del backend. Está previsto
-   configurar una API HTTPS accesible con `API_ORIGIN` y verificar la app en
-   iPhone físico. No hay despliegue configurado.
+3. **iPhone y web.** Ambos clientes llaman al OCR del backend. Verificamos en
+   Chrome una compilación web de producción con `API_ORIGIN`, dos orígenes
+   HTTPS locales y PostgreSQL desechable. Sigue pendiente probar Safari y
+   un iPhone físico. No hay despliegue configurado.
 4. **Datos de Madrid.** Revisar los candidatos antes de añadirlos a la app.
    Ver [fuentes y previsualización](DATOS_MADRID.md).
 
