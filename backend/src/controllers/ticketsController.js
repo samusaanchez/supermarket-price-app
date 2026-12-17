@@ -4,7 +4,7 @@ const ocrWorker = require('../services/ocrWorkerClient');
 const { unlink } = require('node:fs/promises');
 const { PRIVATE_PREFIX, locateReceiptPhoto, publicTicket } = require('../services/receiptPhotos');
 
-const { parsearLineas, parsearCabecera } = require('../services/receiptParsing');
+const { analizarLineas, parsearCabecera } = require('../services/receiptParsing');
 const { BUSY, createOcrGate } = require('../services/ocrCapacity');
 const { UUID, confirmationInput, ReceiptInputError } = require('../services/receiptConfirmation');
 
@@ -41,10 +41,10 @@ async function ocr(req, res) {
       });
     }
     const texto = result;
-    const lineas = parsearLineas(texto);
+    const { lineas, revision } = analizarLineas(texto);
     const cabecera = parsearCabecera(texto);
 
-    return res.json({ lineas, cabecera });
+    return res.json({ lineas, cabecera, revision });
   } catch (err) {
     if (err.code === 'OCR_TIEMPO_AGOTADO') {
       return res.status(504).json({
