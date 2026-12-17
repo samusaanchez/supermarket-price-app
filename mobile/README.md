@@ -19,6 +19,15 @@ flutter run -d chrome
 La compilación para iOS necesita macOS y Xcode. En el simulador, `localhost`
 apunta al Mac. En un iPhone físico apunta al propio teléfono: falta conectar
 el cliente a una URL accesible desde el dispositivo y probar allí la app.
+Una vez que exista una API accesible por HTTPS, pasa su origen como parámetro de
+compilación (sin `/api/v1`, sin credenciales):
+
+```bash
+flutter run -d <id-del-iphone> --dart-define=API_ORIGIN=https://api.example.invalid
+```
+
+Sustituye la dirección de ejemplo por tu API. El mismo parámetro funciona para
+web. Este repositorio no aprovisiona ni aloja la API.
 
 La subida de tickets y la revisión son las mismas pantallas en ambas
 plataformas. Usa imágenes de prueba sin datos personales.
