@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../services/tickets_service.dart';
@@ -55,14 +54,15 @@ class _RevisionScreenState extends State<RevisionScreen> {
 
   Future<void> _inicializar() async {
     await _cargarSupermercados();
-    // En web usamos el OCR del backend (Tesseract). En móvil irá ML Kit.
-    if (kIsWeb) await _ejecutarOcr();
+    // Web and iPhone use the same server-side OCR.
+    if (mounted) await _ejecutarOcr();
   }
 
   Future<void> _ejecutarOcr() async {
     setState(() => _ocrCargando = true);
     try {
       final res = await context.read<TicketsService>().ocr(widget.ticketId);
+      if (!mounted) return;
       final lineas = (res['lineas'] as List).cast<Map<String, dynamic>>();
       final cabecera = res['cabecera'] as Map<String, dynamic>?;
 
@@ -78,14 +78,12 @@ class _RevisionScreenState extends State<RevisionScreen> {
       // Fecha del ticket.
       _fechaCompra = cabecera?['fecha'] as String?;
 
-      // Preselecciona el supermercado por la cadena detectada.
-      final cadena = (cabecera?['cadena'] as String?)?.toLowerCase();
-      if (cadena != null) {
-        final match = _supermercados.where(
-          (s) => (s['cadena'] as String?)?.toLowerCase() == cadena,
-        );
-        if (match.isNotEmpty) _supermercadoId = match.first['id'] as int;
-      }
+      // A chain name alone is not enough to identify a store.
+      _supermercadoId ??= TicketsService.suggestStore(
+        _supermercados,
+        cabecera?['cadena'] as String?,
+        cabecera?['direccion'] as String?,
+      );
 
       if (mounted) setState(() {});
       await _analizar();
