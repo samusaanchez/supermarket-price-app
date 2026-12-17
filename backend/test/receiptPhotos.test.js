@@ -106,7 +106,7 @@ test('las fotos de tickets son privadas y las de catálogo siguen visibles', {
   const started = new Promise((resolve) => { markStarted = resolve; });
   let finishJob;
   const running = new Promise((resolve) => { finishJob = resolve; });
-  const mock = t.mock.method(engine, 'recognizeReceipt', () => { markStarted(); return running; });
+  const mock = t.mock.method(engine, 'recognizeReceipt', (_file, { beforeStart }) => { beforeStart(); markStarted(); return running; });
   const firstRead = fetch(ocrUrl, { method: 'POST', headers: auth(OWNER) });
   try {
     await Promise.race([started, firstRead.then(() => { throw new Error('Expected an active OCR job'); })]);
@@ -134,4 +134,18 @@ test('las fotos de tickets son privadas y las de catálogo siguen visibles', {
     const { rows: [afterOcr] } = await client.query('SELECT estado FROM tickets WHERE id = $1', [created.id]);
     assert.equal(afterOcr.estado, 'pendiente');
   }
+
+  const remaining = process.env.RECEIPT_OCR_SMOKE === '1' ? 4 : 5;
+  t.mock.method(engine, 'recognizeReceipt', (_file, { beforeStart }) => {
+    beforeStart();
+    return 'LECHE 1,29';
+  });
+  for (let i = 0; i < remaining; i++) {
+    assert.equal((await fetch(ocrUrl, { method: 'POST', headers: auth(OWNER) })).status, 200);
+  }
+  const limited = await fetch(ocrUrl, { method: 'POST', headers: auth(OWNER) });
+  assert.equal(limited.status, 429);
+  assert.ok(Number(limited.headers.get('retry-after')) > 0);
+  assert.equal((await limited.json()).error.code, 'OCR_LIMITE_USUARIO');
+
 });

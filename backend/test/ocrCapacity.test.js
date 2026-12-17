@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const path = require('node:path');
 const { recognizeReceipt } = require('../src/services/ocrWorkerClient');
-const { BUSY, createOcrGate } = require('../src/services/ocrCapacity');
+const { BUSY, createOcrGate, createOcrBudget } = require('../src/services/ocrCapacity');
 
 test('a busy OCR gate refuses a second job without creating a queue', async () => {
   const tryRun = createOcrGate();
@@ -24,5 +24,23 @@ test('a failed OCR job releases its slot', async () => {
 
 test('a worker stopped by its wall-clock limit returns a typed failure', async () => {
   const fixture = path.join(__dirname, 'ticket-synthetic.png');
-  await assert.rejects(recognizeReceipt(fixture, 1), { code: 'OCR_TIEMPO_AGOTADO' });
+  await assert.rejects(recognizeReceipt(fixture, { timeoutMs: 1 }), { code: 'OCR_TIEMPO_AGOTADO' });
+});
+
+
+test('OCR quota is per user and expires without reserving work for users over quota', async () => {
+  const store = createOcrBudget({ limit: 2, windowMs: 5000, maxKeys: 4 });
+  const tryRun = createOcrGate();
+  let finish;
+  const first = tryRun(async () => {
+    store('user-a', 1000);
+    return new Promise((resolve) => { finish = resolve; });
+  });
+  assert.equal(await tryRun(() => store('user-a', 1000)), BUSY);
+  finish('done');
+  assert.equal(await first, 'done');
+  await tryRun(() => store('user-a', 1000));
+  await assert.rejects(tryRun(() => store('user-a', 2000)), { code: 'OCR_LIMITE_USUARIO', retryAfter: 4 });
+  await tryRun(() => store('user-b', 2000));
+  await tryRun(() => store('user-a', 6000));
 });

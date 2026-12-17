@@ -18,7 +18,11 @@ test('the explicit OCR model path fails closed when missing, then uses the file 
   const previous = process.env.OCR_LANG_DIR;
   process.env.OCR_LANG_DIR = directory;
   t.after(() => { if (previous == null) delete process.env.OCR_LANG_DIR; else process.env.OCR_LANG_DIR = previous; });
-  await assert.rejects(recognizeReceipt(path.join(__dirname, 'ticket-synthetic.png')), { code: 'OCR_IDIOMA_NO_DISPONIBLE' });
+  let workerStarted = false;
+  await assert.rejects(recognizeReceipt(path.join(__dirname, 'ticket-synthetic.png'), {
+    beforeStart: () => { workerStarted = true; },
+  }), { code: 'OCR_IDIOMA_NO_DISPONIBLE' });
+  assert.equal(workerStarted, false);
   await writeFile(path.join(directory, 'spa.traineddata'), 'synthetic file for path-validation only');
   assert.equal(await resolveOcrLanguage(), directory);
 });
