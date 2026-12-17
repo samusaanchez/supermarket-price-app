@@ -17,12 +17,20 @@
 1. **Privacidad y seguridad.** Verificar la carga autenticada en un iPhone
    físico. Reforzar la validación de archivos y los límites de uso antes de
    abrir la app a usuarios reales.
-2. **OCR medible.** Añadir tickets sintéticos de varias tiendas, incluidos
-   totales, impuestos, descuentos, unidades y precios por peso; medir qué líneas
-   detecta, qué precios recupera y qué líneas descarta. Controlar los recursos que
-   usa el OCR y evitar que una lectura fallida bloquee la revisión manual.
-3. **iPhone y web.** Configurar una URL de API para pruebas en dispositivos reales
-   y verificar el flujo completo desde la subida hasta la confirmación. No hay
-   despliegue configurado. El alojamiento web queda para más adelante.
+2. **OCR medible.** La prueba sintética cubre precios, totales, descuentos y
+   cabeceras. Ampliar la muestra con tickets de varias cadenas, distintos
+   formatos y fotos tomadas con iPhone. Medir por separado las coincidencias
+   del producto y del importe; una lectura no sustituye la revisión.
+3. **iPhone y web.** Ambos clientes llaman al OCR del backend. Está previsto
+   configurar una API HTTPS accesible con `API_ORIGIN` y verificar la app en
+   iPhone físico. No hay despliegue configurado.
+4. **Datos de Madrid.** Revisar los candidatos antes de añadirlos a la app.
+   Ver [fuentes y previsualización](DATOS_MADRID.md).
+
+## Ideas para más adelante
+
+- Una pestaña de valoración de productos con relación calidad-precio por un
+  lado e información nutricional por otro. Evaluar Nutri-Score y otros datos
+  de Open Food Facts con su procedencia y disponibilidad. No está implementada.
 
 Ver [arranque local](../README.md) y [API](../backend/README.md).
