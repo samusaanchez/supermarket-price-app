@@ -103,3 +103,55 @@ usan tablas temporales. No se han importado ni publicado sucursales reales.
 [merc-gris]: https://info.mercadona.es/es/actualidad/madrid-mercadona-inaugura-una-nueva-tienda-eficiente-en-madrid/news
 [ali-gris]: https://www.alimarket.es/alimentacion/establecimiento/1081103-2026-2579470/mercadona
 [dia-ona]: https://www.dia.es/tiendas/buscador-tiendas/madrid/madrid/28050
+
+## Open Prices como complemento, no como catálogo
+
+Consulta de solo lectura del 17/12/2026: [61 observaciones en un radio de 15 km
+alrededor del centro de Madrid][op-api-all], con moneda EUR y lugar físico OSM;
+[28 del último año][op-api-year] y [13 de los últimos 90 días][op-api-period].
+El radio incluye municipios vecinos. En estas 13 observaciones, 11 tenían
+«Madrid» como ciudad de OpenStreetMap y 2 no. Ninguna de las 11 se pudo asociar
+a las tres sucursales ya revisadas en este piloto. El registro más reciente de
+la consulta se observó el 02/11/2026. Esto mide la cobertura de esa consulta,
+no la disponibilidad o los precios de hoy de las tiendas de Madrid.
+
+**Decisión:** usar Open Prices como pista complementaria, no para rellenar
+cestas ni afirmar qué vende una cadena. Mantener el censo, las observaciones y
+las pruebas por separado. El [operador indica ODbL 1.0 para los datos de
+precios][prices] y CC BY-SA 4.0 para las imágenes de prueba. Consultar las
+[condiciones ODbL][op-odbl] antes de redistribuir o combinar datos; el piloto no
+copia ni publica imágenes, usuarios, comentarios o rutas de pruebas. Algunas
+ubicaciones vienen de [OpenStreetMap][op-osm]; conservar la atribución
+correspondiente si se publican en el futuro.
+
+Desde `backend`, el informe offline recibe un JSON local de la API con `items`
+(hasta 500 observaciones), el censo preparado, las revisiones de sucursal y la
+fecha del informe. Si el JSON contiene solo una página, no se extrapolan sus
+resultados al resto. No recibe URLs ni se conecta a PostgreSQL:
+
+```bash
+node scripts/previewOpenPricesMadrid.js observaciones.json candidatos.json revisados.json 2026-12-17
+```
+
+Devuelve solo conteos por defecto. Con `--include-candidates` añade campos
+mínimos para revisión local, nunca nombres de usuario, fotos o prueba original.
+Exige GTIN con dígito de control válido, importe EUR, fecha y una sola sucursal
+revisada con la misma marca explícita a 50 m como máximo. Los descuentos, los
+productos sin código de barras, las ubicaciones online y lo ambiguo quedan
+fuera de esa lista. El [validador del proyecto][op-validator] exige dejar
+`price_per` sin valor para observaciones de un producto con código de barras;
+no se inventa un precio por kilo o por unidad a partir de ese campo vacío.
+Una candidata sigue pendiente de revisión humana y no cambia el precio visible.
+
+Fuentes: [documentación de datos y exportación][op-data], [campos y filtros del
+API][op-fields] y [dataset original][op-hf]. No se importaron datos reales.
+
+[op-api-all]: https://prices.openfoodfacts.org/api/v1/prices?lat=40.4168&lon=-3.7038&radius_km=15&location__type=OSM&currency=EUR&size=1&order_by=-date
+[op-api-year]: https://prices.openfoodfacts.org/api/v1/prices?lat=40.4168&lon=-3.7038&radius_km=15&location__type=OSM&currency=EUR&size=1&order_by=-date&date__gte=2025-12-17
+[op-api-period]: https://prices.openfoodfacts.org/api/v1/prices?lat=40.4168&lon=-3.7038&radius_km=15&location__type=OSM&currency=EUR&size=50&order_by=-date&date__gte=2026-09-18
+[op-odbl]: https://opendatacommons.org/licenses/odbl/1-0/
+[op-osm]: https://www.openstreetmap.org/copyright
+[op-validator]: https://github.com/openfoodfacts/open-prices/blob/main/open_prices/prices/validators.py
+[op-data]: https://openfoodfacts.github.io/open-prices/guides/data/
+[op-fields]: https://openfoodfacts.github.io/documentation/docs/Open-prices/prices/prices_list/
+[op-hf]: https://huggingface.co/datasets/openfoodfacts/open-prices
