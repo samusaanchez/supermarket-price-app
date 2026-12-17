@@ -4,14 +4,17 @@ const { authRequired } = require('../middleware/auth');
 
 const router = express.Router();
 
-router.get('/', authRequired, controller.list);
-router.get('/buscar', (_req, res, next) => {
+function noStore(_req, res, next) {
   res.set('Cache-Control', 'no-store');
   next();
-}, authRequired, controller.buscar);
+}
+
+router.get('/', authRequired, controller.list);
+router.get('/buscar', noStore, authRequired, controller.buscar);
 router.get('/barcode/:codigo', authRequired, controller.porCodigo);
 router.post('/', authRequired, controller.crear);
-router.get('/:id', authRequired, controller.getById);
-router.post('/:id/valoraciones', authRequired, controller.valorar);
+// These responses contain the signed-in viewer's personal rating.
+router.get('/:id', noStore, authRequired, controller.getById);
+router.post('/:id/valoraciones', noStore, authRequired, controller.valorar);
 
 module.exports = router;
