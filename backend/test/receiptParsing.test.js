@@ -61,3 +61,19 @@ test('OCR separates payment lines and reports ambiguity without rewriting amount
     { linea: 7, motivo: 'descuento' },
   ]);
 });
+
+
+test('OCR only suggests an unambiguous header date and uses the Madrid day', () => {
+  const midnightMadrid = new Date('2026-12-16T23:05:00Z');
+  const date = (text) => parsearCabecera(text, midnightMadrid).fecha;
+  assert.equal(date('TIENDA FICTICIA\n17/12/2026 00:01\nFECHA 2026-12-17'), '2026-12-17');
+  assert.equal(date('TIENDA FICTICIA\n17/12/2026\n16/12/2026'), null);
+  assert.equal(date('TIENDA FICTICIA\nFECHA 17/12/2026\nCADUCIDAD 29/12/2026\nVALE HASTA 30/12/2026'), '2026-12-17');
+  assert.equal(date('TIENDA FICTICIA\n18/12/2026'), null);
+  assert.equal(date('TIENDA FICTICIA\nFECHA CADUCIDAD 16/12/2026'), null);
+  assert.equal(date('TIENDA FICTICIA\nPAGO TARJETA 16/12/2026'), null);
+  assert.equal(date('TIENDA FICTICIA\n16/12/2026\n31/02/2026'), null);
+  assert.equal(date('TIENDA FICTICIA\n16/12/26\n17/12/2026'), null);
+  const noHeaderDate = ['TIENDA FICTICIA', ...Array(10).fill('LINEA SIN FECHA'), '16/12/2026'];
+  assert.equal(date(noHeaderDate.join('\n')), null);
+});
