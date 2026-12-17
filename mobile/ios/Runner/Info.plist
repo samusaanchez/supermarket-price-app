@@ -28,6 +28,8 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>Usamos la cámara para que puedas fotografiar tu ticket de compra.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Usamos tu ubicación para centrar el mapa cuando pulsas Centrarme.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Usamos el selector de fotos para que elijas la imagen de un ticket o un producto.</string>
 	<key>UIApplicationSceneManifest</key>
