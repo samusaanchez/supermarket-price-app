@@ -12,6 +12,12 @@ function itemQuantity(body, { defaultIfMissing = false } = {}) {
   return quantity;
 }
 
+function listName(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body) || typeof body.nombre !== 'string') return null;
+  const value = body.nombre.trim();
+  return value.length > 0 && value.length <= 255 && !value.includes('\0') ? value : null;
+}
+
 // GET /listas
 async function list(req, res) {
   try {
@@ -37,8 +43,8 @@ async function list(req, res) {
 
 // POST /listas
 async function create(req, res) {
-  const nombre = (req.body.nombre || '').trim();
-  if (nombre.length === 0 || nombre.length > 255) {
+  const nombre = listName(req.body);
+  if (nombre === null) {
     return res.status(400).json({
       error: {
         code: 'NOMBRE_INVALIDO',
@@ -115,9 +121,9 @@ async function getById(req, res) {
 // PATCH /listas/:id
 async function rename(req, res) {
   const listaId = req.params.id;
-  const nombre = (req.body.nombre || '').trim();
+  const nombre = listName(req.body);
 
-  if (nombre.length === 0 || nombre.length > 255) {
+  if (nombre === null) {
     return res.status(400).json({
       error: {
         code: 'NOMBRE_INVALIDO',
