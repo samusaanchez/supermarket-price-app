@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:desktop_drop/desktop_drop.dart';
@@ -7,50 +8,75 @@ import '../../services/tickets_service.dart';
 import '../../services/api_client.dart';
 
 class UploadTicketScreen extends StatefulWidget {
-  const UploadTicketScreen({super.key});
+  const UploadTicketScreen({super.key, this.imagePicker});
+
+  final ImagePicker? imagePicker;
 
   @override
   State<UploadTicketScreen> createState() => _UploadTicketScreenState();
 }
 
 class _UploadTicketScreenState extends State<UploadTicketScreen> {
-  final _picker = ImagePicker();
+  late final _picker = widget.imagePicker ?? ImagePicker();
   XFile? _imagen;
   Uint8List? _bytes;
+  bool _seleccionando = false;
   bool _subiendo = false;
-  bool _arrastrando = false; // para resaltar la zona al arrastrar encima
+  bool _arrastrando = false;
 
-  // Punto único: tanto elegir como arrastrar terminan aquí.
-  Future<void> _usarImagen(XFile img) async {
-    final bytes = await img.readAsBytes();
-    if (!mounted) return;
+  bool get _ocupado => _seleccionando || _subiendo;
+
+  Future<void> _seleccionar(Future<XFile?> Function() obtener) async {
+    if (_ocupado) return;
     setState(() {
-      _imagen = img;
-      _bytes = bytes;
+      _seleccionando = true;
       _arrastrando = false;
     });
-  }
-
-  // Abre galería o cámara.
-  Future<void> _elegir(ImageSource source) async {
     try {
-      final img = await _picker.pickImage(
-        source: source,
-        imageQuality: 85,
-        requestFullMetadata: false,
-      );
-      if (img == null) return; // el usuario canceló
-      await _usarImagen(img);
-    } catch (e) {
+      final img = await obtener();
+      if (!mounted || img == null) return;
+      final bytes = await img.readAsBytes();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('No se pudo abrir la imagen: $e')),
-      );
+      setState(() {
+        _imagen = img;
+        _bytes = bytes;
+      });
+    } on PlatformException catch (error) {
+      _avisoSeleccion(switch (error.code) {
+        'camera_access_denied' =>
+          'Permite la cámara en Ajustes o usa la galería.',
+        'camera_access_restricted' =>
+          'El acceso a la cámara está restringido. Usa la galería.',
+        'photo_access_denied' =>
+          'Permite el acceso a las fotos en Ajustes o usa la cámara.',
+        'photo_access_restricted' =>
+          'El acceso a las fotos está restringido. Usa la cámara.',
+        _ => 'No se pudo abrir la imagen. Prueba con otra foto.',
+      });
+    } catch (_) {
+      _avisoSeleccion('No se pudo abrir la imagen. Prueba con otra foto.');
+    } finally {
+      if (mounted) setState(() => _seleccionando = false);
     }
   }
 
+  void _avisoSeleccion(String mensaje) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(mensaje)));
+  }
+
+  Future<void> _elegir(ImageSource source) => _seleccionar(
+    () => _picker.pickImage(
+      source: source,
+      imageQuality: 85,
+      requestFullMetadata: false,
+    ),
+  );
+
   Future<void> _subir() async {
-    if (_bytes == null || _imagen == null) return;
+    if (_ocupado || _bytes == null || _imagen == null) return;
     setState(() => _subiendo = true);
     try {
       final tickets = context.read<TicketsService>();
@@ -66,9 +92,9 @@ class _UploadTicketScreenState extends State<UploadTicketScreen> {
       Navigator.pop(context, ticket);
     } on ApiException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error: ${e.message}')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Error: ${e.message}')));
     } finally {
       if (mounted) setState(() => _subiendo = false);
     }
@@ -86,18 +112,22 @@ class _UploadTicketScreenState extends State<UploadTicketScreen> {
           children: [
             Expanded(
               child: DropTarget(
-                onDragEntered: (_) => setState(() => _arrastrando = true),
+                onDragEntered: (_) {
+                  if (!_ocupado) setState(() => _arrastrando = true);
+                },
                 onDragExited: (_) => setState(() => _arrastrando = false),
                 onDragDone: (detail) async {
                   if (detail.files.isEmpty) return;
-                  await _usarImagen(detail.files.first);
+                  await _seleccionar(() async => detail.files.first);
                 },
                 child: Container(
                   width: double.infinity,
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
-                      color: _arrastrando ? colores.primary : colores.outlineVariant,
+                      color: _arrastrando
+                          ? colores.primary
+                          : colores.outlineVariant,
                       width: _arrastrando ? 2.5 : 1.5,
                     ),
                     color: _arrastrando
@@ -109,12 +139,17 @@ class _UploadTicketScreenState extends State<UploadTicketScreen> {
                         ? Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(Icons.cloud_upload_outlined,
-                                  size: 48, color: colores.outline),
+                              Icon(
+                                Icons.cloud_upload_outlined,
+                                size: 48,
+                                color: colores.outline,
+                              ),
                               const SizedBox(height: 8),
                               const Text('Arrastra la imagen aquí'),
-                              const Text('o usa los botones de abajo',
-                                  style: TextStyle(fontSize: 12)),
+                              const Text(
+                                'o usa los botones de abajo',
+                                style: TextStyle(fontSize: 12),
+                              ),
                             ],
                           )
                         : ClipRRect(
@@ -130,8 +165,9 @@ class _UploadTicketScreenState extends State<UploadTicketScreen> {
               children: [
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed:
-                        _subiendo ? null : () => _elegir(ImageSource.gallery),
+                    onPressed: _ocupado
+                        ? null
+                        : () => _elegir(ImageSource.gallery),
                     icon: const Icon(Icons.photo_library),
                     label: const Text('Galería'),
                   ),
@@ -139,8 +175,9 @@ class _UploadTicketScreenState extends State<UploadTicketScreen> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed:
-                        _subiendo ? null : () => _elegir(ImageSource.camera),
+                    onPressed: _ocupado
+                        ? null
+                        : () => _elegir(ImageSource.camera),
                     icon: const Icon(Icons.camera_alt),
                     label: const Text('Cámara'),
                   ),
@@ -151,7 +188,7 @@ class _UploadTicketScreenState extends State<UploadTicketScreen> {
             SizedBox(
               width: double.infinity,
               child: FilledButton(
-                onPressed: (_bytes == null || _subiendo) ? null : _subir,
+                onPressed: (_bytes == null || _ocupado) ? null : _subir,
                 child: _subiendo
                     ? const SizedBox(
                         height: 20,

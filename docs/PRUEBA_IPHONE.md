@@ -23,7 +23,11 @@ Eso no verifica la cámara, la fototeca, Safari ni el empaquetado de iOS.
    que nada se suba. Vuelve y elige el PNG. Comprueba la vista previa y la
    subida. El selector no solicita los metadatos completos de la imagen.
 2. Abre la cámara. Deniega el permiso y comprueba que la app sigue operativa.
-   Después permite el acceso y fotografía solo el ticket ficticio. Comprueba
+   Comprueba que muestra un aviso sin detalles internos y que puedes abrir la
+   galería después. Vuelve desde Ajustes sin cambiar el permiso y comprueba que
+   no se abre sola. Después permite el acceso desde Ajustes y vuelve a pulsar
+   **Cámara**; si iOS reinicia la app, vuelve al flujo desde el inicio. Fotografía
+   solo el ticket ficticio. Comprueba
    la vista previa, la subida, el OCR, la sucursal y el guardado de los dos
    importes. No se necesita permiso de micrófono para una foto.
 3. Repite con JPEG y HEIC procedentes del teléfono. Anota los formatos que
