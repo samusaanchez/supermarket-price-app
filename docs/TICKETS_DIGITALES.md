@@ -94,3 +94,25 @@ tras enderezar esa misma imagen recuperó 2/2. No hubo importes incorrectos
 en las sugerencias aceptadas por el parser en esta muestra. Es un solo
 recibo inventado, no una medida de éxito en campo. No se añadió ese
 preprocesado al flujo de la app ni se verificó en un iPhone físico.
+
+
+## PDFs escaneados sin capa de texto
+
+El comando normal sigue sin hacer OCR. Para un PDF que ya tienes guardado y
+no contiene texto extraíble, puedes pedir la comprobación local explícitamente:
+
+```bash
+cd backend
+node scripts/previewDigitalReceipt.js archivo.pdf --scan-ocr
+```
+
+Requiere Poppler (`pdftoppm`), Tesseract.js y el modelo local `spa.traineddata`.
+La opción admite hasta dos páginas escaneadas, 1.600 píxeles de lado y 4 MiB de
+salida rasterizada por página. Cada etapa se limita por tiempo. Las páginas
+se pasan en memoria, sin escribir imágenes auxiliares, abrir enlaces ni guardar
+nada en la base. Muestra solo el número de sugerencias; no se combina con
+`--include-draft`. Si el PDF ya tiene texto, se mantiene el camino normal. Un
+escaneo fuera de límites o un OCR no disponible sigue requiriendo revisión
+manual. La prueba automática usa un PDF de una página que contiene solamente
+la imagen del recibo ficticio. No hay integración en pantallas ni validación con
+PDFs reales.
