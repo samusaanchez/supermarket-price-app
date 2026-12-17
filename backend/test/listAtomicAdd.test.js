@@ -1,0 +1,83 @@
+const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
+const { once } = require('node:events');
+const { test } = require('node:test');
+const { Client, Pool } = require('pg');
+const DB = process.env.RECEIPT_PHOTO_TEST_DB;
+
+test('adding a list item commits the owned item and list timestamp together', {
+  skip: !DB && 'Configura RECEIPT_PHOTO_TEST_DB con PostgreSQL de pruebas',
+}, async (t) => {
+  process.env.JWT_SECRET = 'synthetic-only-list-atomic-add-test';
+  const app = require('../src/index');
+  const pool = require('../src/db/pool');
+  const { signAccessToken } = require('../src/services/token');
+  // Separate schema allows both HTTP requests to use real database connections.
+  const id = `test_list_add_${randomUUID().replaceAll('-', '')}`;
+  const admin = new Client({ connectionString: DB });
+  await admin.connect();
+  const scoped = new Pool({ connectionString: DB, options: `-c search_path=${id},pg_catalog`, max: 4 });
+  let server;
+  t.after(async () => {
+    if (server) await new Promise((resolve) => server.close(resolve));
+    await scoped.end();
+    await admin.query(`DROP SCHEMA IF EXISTS ${id} CASCADE`);
+    await admin.end();
+  });
+  await admin.query(`CREATE SCHEMA ${id}`);
+  await scoped.query(`
+    CREATE TABLE listas_compra (id uuid PRIMARY KEY, usuario_id uuid NOT NULL, updated_at timestamptz);
+    CREATE TABLE productos (id uuid PRIMARY KEY);
+    CREATE TABLE lista_items (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      lista_id uuid REFERENCES listas_compra(id) ON DELETE CASCADE,
+      producto_id uuid REFERENCES productos(id) ON DELETE CASCADE,
+      cantidad int CHECK (cantidad BETWEEN 1 AND 999), UNIQUE (lista_id,producto_id));
+  `);
+  const queries = t.mock.method(pool, 'query', (...args) => scoped.query(...args));
+  const owner = randomUUID();
+  const list = randomUUID();
+  const otherList = randomUUID();
+  const product = randomUUID();
+  const originalTimestamp = '2000-01-01T00:00:00.000Z';
+  await scoped.query(`INSERT INTO listas_compra VALUES ($1,$2,$5),($3,$4,$5)`,
+    [list, owner, otherList, randomUUID(), originalTimestamp]);
+  await scoped.query('INSERT INTO productos VALUES ($1)', [product]);
+  server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const root = `http://127.0.0.1:${server.address().port}/api/v1/listas`;
+  const submit = (lista, producto, cantidad) => fetch(`${root}/${lista}/items`, {
+    method: 'POST', headers: { Authorization: `Bearer ${signAccessToken(owner)}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ producto_id: producto, cantidad }),
+  });
+  const foreign = await submit(otherList, product, 1);
+  assert.equal(foreign.status, 404);
+  assert.equal((await foreign.json()).error.code, 'NO_ENCONTRADO');
+  const missing = await submit(list, randomUUID(), 1);
+  assert.equal(missing.status, 404);
+  assert.equal((await missing.json()).error.code, 'PRODUCTO_NO_EXISTE');
+  assert.equal((await scoped.query('SELECT * FROM lista_items')).rowCount, 0);
+
+  const requests = await Promise.all([submit(list, product, 400), submit(list, product, 500)]);
+  for (const response of requests) {
+    assert.equal(response.status, 201);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+  }
+  const [one, two] = await Promise.all(requests.map(async response => (await response.json()).item));
+  assert.equal(one.id, two.id);
+  assert.equal(Math.max(one.cantidad, two.cantidad), 900);
+  const capped = await submit(list, product, 150);
+  assert.equal((await capped.json()).item.cantidad, 999);
+  const changed = await scoped.query(`SELECT id,updated_at FROM listas_compra WHERE id IN ($1,$2)`, [list, otherList]);
+  assert.notEqual(changed.rows.find(x => x.id === list).updated_at.toISOString(), originalTimestamp);
+  assert.equal(changed.rows.find(x => x.id === otherList).updated_at.toISOString(), originalTimestamp);
+  assert.equal(queries.mock.callCount(), 5);
+
+  // Force the final timestamp update to fail and verify no item change survives it.
+  const nextProduct = randomUUID();
+  await scoped.query('INSERT INTO productos VALUES ($1)', [nextProduct]);
+  await scoped.query("ALTER TABLE listas_compra ADD CONSTRAINT reject_new_timestamp CHECK (updated_at = '2000-01-01T00:00Z') NOT VALID");
+  const aborted = await submit(list, nextProduct, 1);
+  assert.equal(aborted.status, 500);
+  assert.equal((await scoped.query('SELECT id FROM lista_items WHERE producto_id = $1', [nextProduct])).rowCount, 0);
+  assert.equal((await scoped.query('SELECT cantidad FROM lista_items WHERE id = $1', [one.id])).rows[0].cantidad, 999);
+});
