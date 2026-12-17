@@ -34,6 +34,16 @@ app.use('/api/v1/tickets', ticketsRoutes);
 app.use('/api/v1/fotos', fotosRoutes);
 app.use('/api/v1/reclamaciones', reclamacionesRoutes);
 
+app.use((err, _req, res, next) => {
+  if (err.type === 'entity.parse.failed' || err.type === 'entity.too.large') {
+    const status = err.type === 'entity.too.large' ? 413 : 400;
+    return res.set('Cache-Control', 'no-store').status(status).json({
+      error: { code: 'DATOS_INVALIDOS', message: status === 413 ? 'La solicitud es demasiado grande' : 'JSON no válido' },
+    });
+  }
+  next(err);
+});
+
 if (require.main === module) {
   app.listen(PORT, () => console.log(`API escuchando en http://localhost:${PORT}`));
 }
