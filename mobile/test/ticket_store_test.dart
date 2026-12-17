@@ -24,4 +24,19 @@ void main() {
     );
     expect(TicketsService.suggestStore([c], 'Dia', 'Calle Prueba 8'), isNull);
   });
+
+  test(
+    'OCR compares simple street abbreviations but never guesses a number',
+    () {
+      expect(
+        TicketsService.suggestStore([a, b], 'Dia', 'C/ Prueba 8, 28000 Madrid'),
+        1,
+      );
+      expect(TicketsService.suggestStore([a, b], 'Dia', 'C/ Prueba'), isNull);
+      expect(
+        TicketsService.suggestStore([a, duplicate], 'Dia', 'C/ Prueba 8'),
+        isNull,
+      );
+    },
+  );
 }
