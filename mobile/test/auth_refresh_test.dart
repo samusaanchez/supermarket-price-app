@@ -239,6 +239,49 @@ void main() {
     },
   );
 
+  test('refresh-only startup can recover after a temporary failure', () async {
+    FlutterSecureStorage.setMockInitialValues({'refresh_token': 'refresh'});
+    final calls = <String>[];
+    final api = ApiClient(
+      client: MockClient((request) async {
+        calls.add('${request.method} ${request.url.path}');
+        if (request.url.path == '/api/v1/auth/refresh') {
+          expect(request.headers['authorization'], isNull);
+          expect(jsonDecode(request.body), {'refreshToken': 'refresh'});
+          if (calls.length == 1) return rejected(503);
+          return jsonResponse(200, {'accessToken': 'fresh'});
+        }
+        expect(request.url.path, '/api/v1/auth/me');
+        expect(request.headers['authorization'], 'Bearer fresh');
+        return jsonResponse(200, {
+          'user': {'id': 'synthetic'},
+        });
+      }),
+    );
+    final provider = AuthProvider(AuthService(api, storage: storage));
+    addTearDown(provider.dispose);
+
+    await provider.bootstrap();
+    expect(provider.status, AuthStatus.unauthenticated);
+    expect(provider.user, isNull);
+    expect(provider.canRetrySavedSession, isTrue);
+    expect(calls, ['POST /api/v1/auth/refresh']);
+    expect(await storage.read(key: 'access_token'), isNull);
+    expect(await storage.read(key: 'refresh_token'), 'refresh');
+
+    await provider.retrySavedSession();
+    expect(calls, [
+      'POST /api/v1/auth/refresh',
+      'POST /api/v1/auth/refresh',
+      'GET /api/v1/auth/me',
+    ]);
+    expect(provider.status, AuthStatus.authenticated);
+    expect(provider.user?['id'], 'synthetic');
+    expect(provider.canRetrySavedSession, isFalse);
+    expect(await storage.read(key: 'access_token'), 'fresh');
+    expect(await storage.read(key: 'refresh_token'), 'refresh');
+  });
+
   test(
     'logging out during a retry prevents the old session from returning',
     () async {
