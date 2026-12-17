@@ -21,13 +21,21 @@ extensiones `pg_trgm` y `unaccent`. En una base nueva, ejecuta una vez
 `CREATE EXTENSION IF NOT EXISTS unaccent;` antes de migrar. Los datos iniciales
 son de demostración, no precios vigentes. Para generar un secreto aleatorio local
 puedes usar `openssl rand -hex 32`. Los tokens de acceso y de renovación tienen
-plazos separados, configurables en `.env`.
+plazos separados, configurables en `.env`. Registro e inicio de sesión comparten
+un límite temporal por IP y por proceso; la renovación tiene su propio límite.
+Los tokens no se guardan en caché. En un despliegue con proxy o varios procesos,
+configura de forma explícita la IP de origen y el límite compartido en el proxy;
+la app no da por válidas las cabeceras de proxy por defecto.
 
 ## Tickets y precios
 
 1. `POST /tickets` guarda una imagen del campo multipart `foto`. Requiere sesión.
 2. `POST /tickets/:id/ocr` comprueba el propietario y usa Tesseract.js en español
    para proponer líneas y datos de cabecera. Puede tardar más en el primer uso.
+   Se procesa un ticket por proceso a la vez, sin cola. Si está ocupado, la API
+   devuelve `503` con `Retry-After`. Si una lectura supera 60 segundos, se
+   termina su proceso de lectura y se devuelve `504`. La revisión manual
+   sigue disponible.
 3. `POST /tickets/emparejar` busca los productos del catálogo que encajan.
 4. `POST /tickets/:id/confirmar` escribe los precios después de la revisión.
 
