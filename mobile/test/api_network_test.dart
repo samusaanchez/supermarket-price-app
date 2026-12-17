@@ -25,7 +25,7 @@ void main() {
     );
     await expectLater(
       api.post('/tickets/1/confirmar', auth: true),
-      throwsA(apiError('TIEMPO_AGOTADO')),
+      throwsA(apiError('RESULTADO_DESCONOCIDO')),
     );
     response.complete(http.Response('{}', 200));
     await Future<void>.delayed(Duration.zero);
@@ -108,4 +108,40 @@ void main() {
       expect(await storage.read(key: 'refresh_token'), 'saved');
     },
   );
+
+  test(
+    'a write with no usable response cannot claim the data was saved',
+    () async {
+      final api = ApiClient(
+        client: MockClient(
+          (_) async => http.Response('<html>ignored</html>', 200),
+        ),
+      );
+      await expectLater(
+        api.post('/tickets/1/confirmar'),
+        throwsA(apiError('RESULTADO_DESCONOCIDO')),
+      );
+      await expectLater(
+        api.post('/tickets/1/ocr', writesData: false),
+        throwsA(apiError('RESPUESTA_NO_VALIDA')),
+      );
+    },
+  );
+
+  test('a failed upload reports that the write could have happened', () async {
+    final api = ApiClient(
+      client: MockClient((_) async {
+        throw http.ClientException('internal');
+      }),
+    );
+    await expectLater(
+      api.postMultipart(
+        '/tickets',
+        bytes: [65],
+        filename: 'fake.png',
+        field: 'foto',
+      ),
+      throwsA(apiError('RESULTADO_DESCONOCIDO')),
+    );
+  });
 }
