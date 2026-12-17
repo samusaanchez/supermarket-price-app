@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../services/tickets_service.dart';
-import '../../services/api_client.dart';
+import 'ticket_photo.dart';
 import 'revision_screen.dart';
 
 class TicketDetailScreen extends StatefulWidget {
@@ -51,9 +51,9 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
               // Foto del ticket.
               ClipRRect(
                 borderRadius: BorderRadius.circular(8),
-                child: Image.network(
-                  '${ApiClient.origin}${t['foto_url']}',
-                  errorBuilder: (_, __, ___) => const SizedBox(
+                child: TicketPhoto(
+                  ticketId: widget.ticketId,
+                  placeholder: const SizedBox(
                     height: 120,
                     child: Center(child: Icon(Icons.broken_image)),
                   ),
