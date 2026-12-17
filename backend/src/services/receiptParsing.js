@@ -158,7 +158,8 @@ function findChain(lines) {
 }
 
 function parsearCabecera(textoCrudo, now = new Date()) {
-  const header = textoCrudo.split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 10);
+  const lines = textoCrudo.split('\n').map((s) => s.trim()).filter(Boolean);
+  const header = lines.slice(0, 10);
   const plain = header.map(normalize);
   const addresses = new Map();
   for (const [index, line] of plain.entries()) {
@@ -176,7 +177,21 @@ function parsearCabecera(textoCrudo, now = new Date()) {
       direccion = [header[streetAt], zip].filter(Boolean).join(', ');
     }
   }
-  return { cadena: findChain(plain), direccion, fecha: findDate(header, calendarDay(now)) };
+  const today = calendarDay(now);
+  let fecha = findDate(header, today);
+  // A clearly labelled date beyond the header can veto, never supply, a suggestion.
+  // A bare timestamp could belong to a payment slip or a return policy.
+  if (fecha) {
+    for (const line of lines.slice(header.length)) {
+      if (!/^FECHA DE COMPRA(?:\s*:\s*|\s+)(?:\d{4}-\d{2}-\d{2}|\d{1,2}([./-])\d{1,2}\1\d{4})(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?$/i.test(line)) continue;
+      const other = findDate([line], today);
+      if (other && other !== fecha) {
+        fecha = null;
+        break;
+      }
+    }
+  }
+  return { cadena: findChain(plain), direccion, fecha };
 }
 
 module.exports = { analizarLineas, parsearLineas, parsearCabecera };
