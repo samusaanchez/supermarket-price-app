@@ -33,6 +33,9 @@ test('real HTTP cycle: upload a synthetic receipt, review it and publish a branc
   timeout: 35_000,
 }, async (t) => {
   const url = testConnection(DB);
+  await readFile(path.resolve('spa.traineddata')).catch(() => {
+    throw new Error('Ejecuta desde backend, con spa.traineddata ya preparado para no descargarlo durante esta prueba.');
+  });
   const conn = new Client({ connectionString: url.href, connectionTimeoutMillis: 2000 });
   await conn.connect();
   t.after(() => conn.end());
@@ -72,8 +75,9 @@ test('real HTTP cycle: upload a synthetic receipt, review it and publish a branc
   const { accessToken: bearer } = await login.json();
 
   const branch = await conn.query(`INSERT INTO supermercados (nombre, cadena, lat, lng, activo)
-    VALUES ('Sucursal sintética', 'Cadena ficticia', 40.45, -3.65, true) RETURNING id`);
-  const branchId = branch.rows[0].id;
+    VALUES ('Sucursal sintética A', 'Cadena ficticia', 40.45, -3.65, true),
+           ('Sucursal sintética B', 'Cadena ficticia', 40.46, -3.67, true) RETURNING id`);
+  const [{ id: branchId }, { id: otherBranchId }] = branch.rows;
   const product = await conn.query(`INSERT INTO productos (nombre, marca, tamano, presentacion)
     VALUES ('LECHE', 'ENTERA', 'Formato sintético', 'BRIK') RETURNING id`);
   const productId = product.rows[0].id;
@@ -93,13 +97,14 @@ test('real HTTP cycle: upload a synthetic receipt, review it and publish a branc
   const ocr = await request(`/tickets/${ticket.id}/ocr`, { method: 'POST', bearer });
   assert.equal(ocr.status, 200);
   const { lineas } = await ocr.json();
-  assert.equal(lineas.find(({ texto }) => texto === 'LECHE ENTERA')?.precio, 1.29);
+  assert.deepEqual(lineas.map(({ texto, precio }) => [texto, precio]), [['LECHE ENTERA', 1.29], ['ARROZ REDONDO', 2.15]]);
   assert.equal((await conn.query('SELECT count(*)::int AS n FROM precios WHERE producto_id = $1', [productId])).rows[0].n, 0);
   const matches = await request('/tickets/emparejar', { method: 'POST', body: { lineas }, bearer });
   assert.equal(matches.status, 200);
   const { resultados } = await matches.json();
   const milk = resultados.find(({ texto }) => texto === 'LECHE ENTERA');
-  assert.equal(milk.candidatos[0].id, productId);
+  assert.deepEqual(resultados.map((row) => row.texto), lineas.map((row) => row.texto));
+  assert.ok(milk.candidatos.some(({ id }) => id === productId));
   const body = { supermercado_id: branchId, items: [{ producto_id: productId, precio: milk.precio }] };
   const confirm = await request(`/tickets/${ticket.id}/confirmar`, { method: 'POST', body, bearer });
   assert.equal(confirm.status, 200);
@@ -108,5 +113,7 @@ test('real HTTP cycle: upload a synthetic receipt, review it and publish a branc
   assert.equal(price.status, 200);
   const details = await price.json();
   assert.deepEqual(details.precios.map((row) => [row.supermercado_id, Number(row.precio)]), [[branchId, 1.29]]);
+  assert.ok(details.precios.every((row) => row.supermercado_id !== otherBranchId));
   assert.equal((await request(`/tickets/${ticket.id}/confirmar`, { method: 'POST', body, bearer })).status, 409);
+  assert.equal((await conn.query('SELECT count(*)::int AS n FROM precios_historico WHERE producto_id = $1', [productId])).rows[0].n, 1);
 });
