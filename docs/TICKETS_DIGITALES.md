@@ -80,7 +80,7 @@ Desde `backend`, con ImageMagick 7 (`magick`) disponible:
 node scripts/benchmarkReceiptOcr.js
 ```
 
-La prueba solo lee `test/ticket-synthetic.png`. Crea variantes temporales,
+Sin argumentos, la prueba lee `test/ticket-synthetic.png`. Crea variantes temporales,
 mide importes exactos, importes incorrectos, líneas omitidas y sugerencias
 extra, y borra las imágenes temporales. No usa tickets personales ni guarda
 resultados en la base de datos. Un nombre transformado por el OCR cuenta como
@@ -95,6 +95,19 @@ en las sugerencias aceptadas por el parser en esta muestra. Es un solo
 recibo inventado, no una medida de éxito en campo. No se añadió ese
 preprocesado al flujo de la app ni se verificó en un iPhone físico.
 
+Para el recibo ficticio con precios de referencia, usa:
+
+```bash
+node scripts/benchmarkReceiptOcr.js --referencias
+```
+
+Ese modo solo abre `test/ticket-rates-synthetic.png` y añade el contador
+`precios_referencia_propuestos` para los importes de referencia conocidos de
+ese recibo. El contador puede coincidir con una sugerencia extra o con un
+importe incorrecto. El 17/12/2026 recuperó los dos importes impresos en
+cuatro variantes (original, giro de 4°, giro de 7° con contraste bajo y giro
+enderezado), con cero referencias propuestas. Son variantes de una sola
+imagen ficticia. Ningún modo acepta rutas de recibos ni guarda datos en la app.
 
 ## Precios de referencia en el OCR
 
