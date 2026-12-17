@@ -14,7 +14,7 @@ function runPoppler(command, args, input) {
     maxBuffer: MAX_OUTPUT_BYTES,
     timeout: TIMEOUT_MS,
     killSignal: 'SIGKILL',
-    env: { ...process.env, LC_ALL: 'C' },
+    env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, LC_ALL: 'C' },
   });
   if (error?.code === 'ENOENT') throw new Error('Necesitas Poppler (pdfinfo y pdftotext).');
   if (error?.code === 'ETIMEDOUT' || error?.code === 'ENOBUFS') {
