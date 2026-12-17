@@ -1,0 +1,71 @@
+const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
+const { once } = require('node:events');
+const { test } = require('node:test');
+const { Client } = require('pg');
+const DB = process.env.RECEIPT_PHOTO_TEST_DB;
+
+test('basket comparison ranks coverage before price and never substitutes another branch', {
+  skip: !DB && 'Configura RECEIPT_PHOTO_TEST_DB con un PostgreSQL de pruebas',
+}, async (t) => {
+  process.env.JWT_SECRET = 'synthetic-only-shopping-basket-test';
+  const pool = require('../src/db/pool');
+  const app = require('../src/index');
+  const { signAccessToken } = require('../src/services/token');
+  const client = new Client({ connectionString: DB });
+  await client.connect();
+  t.after(() => client.end());
+  await client.query(`
+    CREATE TEMP TABLE listas_compra (id uuid, usuario_id uuid, nombre text);
+    CREATE TEMP TABLE lista_items (id uuid, lista_id uuid, producto_id uuid, cantidad int, created_at timestamptz);
+    CREATE TEMP TABLE productos (id uuid, nombre text, marca text, tamano text, presentacion text, variante text, cantidad_valor numeric, cantidad_unidad text);
+    CREATE TEMP TABLE supermercados (id int, nombre text, cadena text, activo boolean);
+    CREATE TEMP TABLE precios (producto_id uuid, supermercado_id int, precio numeric(10,2), fecha_actualizacion timestamptz);
+    SET search_path TO pg_temp, pg_catalog;
+    INSERT INTO supermercados VALUES (1, 'Este ficticio', 'Cadena ficticia', true),
+      (2, 'Oeste ficticio', 'Cadena ficticia', true), (3, 'Sin precios', 'Cadena ficticia', true),
+      (4, 'Aún inactivo', 'Cadena ficticia', false);`);
+  t.mock.method(pool, 'query', (...args) => client.query(...args));
+  const owner = randomUUID();
+  const listId = randomUUID();
+  const emptyListId = randomUUID();
+  const productA = randomUUID();
+  const productB = randomUUID();
+  await client.query(`INSERT INTO listas_compra VALUES ($1,$2,'Cesta ficticia'), ($3,$2,'Vacía')`, [listId, owner, emptyListId]);
+  await client.query(`INSERT INTO productos (id,nombre,marca,tamano)
+    VALUES ($1,'Producto A','Marca ficticia','1 kg'), ($2,'Producto B','Marca ficticia','1 L')`, [productA, productB]);
+  await client.query(`INSERT INTO lista_items VALUES ($1,$2,$3,3,'2026-12-01'), ($4,$2,$5,2,'2026-12-02')`,
+    [randomUUID(), listId, productA, randomUUID(), productB]);
+  await client.query(`INSERT INTO precios VALUES ($1,1,0.10,'2026-12-10'), ($2,1,1.25,'2026-12-11'),
+    ($1,2,0.20,'2026-12-12'), ($2,2,0.99,'2026-12-13'), ($1,4,0.01,'2026-12-11'), ($2,4,0.01,'2026-12-11')`, [productA, productB]);
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const root = `http://127.0.0.1:${server.address().port}/api/v1/listas`;
+  const compare = (id, user = owner) => fetch(`${root}/${id}/comparar`, { headers: { Authorization: `Bearer ${signAccessToken(user)}` } });
+  assert.equal((await compare(listId, randomUUID())).status, 404);
+  const empty = await compare(emptyListId);
+  assert.equal(empty.status, 200);
+  assert.deepEqual((await empty.json()).supermercados, []);
+
+  let response = await compare(listId);
+  assert.equal(response.status, 200);
+  const first = await response.json();
+  assert.equal(first.items_count, 2);
+  assert.deepEqual(first.supermercados.map((s) => [s.supermercado_id, s.productos_disponibles, s.total]),
+    [[2, 2, '2.58'], [1, 2, '2.80'], [3, 0, '0.00']]);
+  assert.deepEqual(first.supermercados[0].items.map((i) => [i.cantidad, i.subtotal]), [[3, '0.60'], [2, '1.98']]);
+  assert.ok(first.supermercados[2].items.every((i) => i.precio === null && i.subtotal === null));
+
+  await client.query('UPDATE lista_items SET cantidad = 1');
+  await client.query('UPDATE precios SET precio = 10 WHERE supermercado_id = 1');
+  await client.query('UPDATE precios SET precio = 0.50 WHERE supermercado_id = 2 AND producto_id = $1', [productA]);
+  await client.query('DELETE FROM precios WHERE supermercado_id = 2 AND producto_id = $1', [productB]);
+  response = await compare(listId);
+  assert.equal(response.status, 200);
+  const partial = await response.json();
+  assert.deepEqual(partial.supermercados.map((s) => [s.supermercado_id, s.productos_disponibles, s.total, s.productos_totales]),
+    [[1, 2, '20.00', 2], [2, 1, '0.50', 2], [3, 0, '0.00', 2]]);
+  assert.deepEqual(partial.supermercados[1].items.map((i) => [i.precio, i.subtotal]), [['0.50', '0.50'], [null, null]]);
+  assert.equal(partial.supermercados[1].items[1].fecha_actualizacion, null);
+});

@@ -90,7 +90,17 @@ test('real HTTP cycle: upload a synthetic receipt, review it and publish a branc
   const file = locateReceiptPhoto(stored.rows[0].foto_url);
   assert.ok(file);
   t.after(() => unlink(path.join(file.directory, file.filename)));
-  assert.equal((await request(`/tickets/${ticket.id}/foto`)).status, 401);
+  for (const route of ['/tickets', `/tickets/${ticket.id}`, `/tickets/${ticket.id}/foto`]) {
+    const unauthenticated = await request(route);
+    assert.equal(unauthenticated.status, 401);
+    assert.equal(unauthenticated.headers.get('cache-control'), 'no-store');
+  }
+  const detail = await request(`/tickets/${ticket.id}`, { bearer });
+  assert.equal(detail.status, 200);
+  assert.equal(detail.headers.get('cache-control'), 'no-store');
+  const absent = await request(`/tickets/${randomUUID()}`, { bearer });
+  assert.equal(absent.status, 404);
+  assert.equal(absent.headers.get('cache-control'), 'no-store');
   assert.equal((await request(`/tickets/${ticket.id}/foto`, { bearer })).status, 200);
 
   const configuredModel = process.env.OCR_LANG_DIR;
@@ -117,6 +127,7 @@ test('real HTTP cycle: upload a synthetic receipt, review it and publish a branc
   const body = { supermercado_id: branchId, items: [{ producto_id: productId, precio: milk.precio }] };
   const confirm = await request(`/tickets/${ticket.id}/confirmar`, { method: 'POST', body, bearer });
   assert.equal(confirm.status, 200);
+  assert.equal(confirm.headers.get('cache-control'), 'no-store');
   assert.equal((await confirm.json()).precios_actualizados, 1);
   const price = await request(`/productos/${productId}`, { bearer });
   assert.equal(price.status, 200);
