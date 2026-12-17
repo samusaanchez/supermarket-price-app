@@ -2,7 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, kIsWeb, kReleaseMode, TargetPlatform;
+    show
+        defaultTargetPlatform,
+        kIsWeb,
+        kReleaseMode,
+        TargetPlatform,
+        visibleForTesting;
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart' show MediaType;
 
@@ -34,37 +39,48 @@ class ApiClient {
 
   final http.Client _client;
   final Duration _requestTimeout;
-  // Host del backend según dónde corra la app:
-  //  - Web (Chrome): localhost.
-  //  - Emulador Android: 10.0.2.2 apunta al PC anfitrión.
-  //  - Resto (iOS sim, escritorio): localhost.
   static const _originOverride = String.fromEnvironment('API_ORIGIN');
-  static String? get _configuredOrigin {
-    if (_originOverride.isEmpty) return null;
-    final uri = Uri.tryParse(_originOverride.trim());
+  static const apiConfigErrorMessage =
+      'La app no tiene un origen HTTPS válido para la API.';
+
+  @visibleForTesting
+  static String resolveOrigin(
+    String raw, {
+    required bool release,
+    required String localFallback,
+  }) {
+    final input = raw.trim();
+    if (input.isEmpty && !release) return localFallback;
+    final uri = Uri.tryParse(input);
+    final localHttp =
+        !release &&
+        uri?.scheme == 'http' &&
+        const {'localhost', '127.0.0.1', '::1'}.contains(uri?.host);
     if (uri == null ||
-        (uri.scheme != 'https' && (kReleaseMode || uri.scheme != 'http')) ||
+        (uri.scheme != 'https' && !localHttp) ||
         uri.host.isEmpty ||
-        uri.userInfo.isNotEmpty ||
+        input.contains('@') ||
+        uri.port <= 0 ||
+        uri.port > 65535 ||
         (uri.path.isNotEmpty && uri.path != '/') ||
         uri.hasQuery ||
         uri.hasFragment) {
-      throw FormatException(
-        'API_ORIGIN debe ser el origen de la API, sin ruta ni credenciales',
+      throw ApiException(
+        0,
+        'API_CONFIG_INVALIDA',
+        apiConfigErrorMessage,
       );
     }
     return uri.origin;
   }
 
-  static String get origin {
-    final configured = _configuredOrigin;
-    if (configured != null) return configured;
-    if (kIsWeb) return 'http://localhost:3000';
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      return 'http://10.0.2.2:3000';
-    }
-    return 'http://localhost:3000';
-  }
+  static String get origin => resolveOrigin(
+    _originOverride,
+    release: kReleaseMode,
+    localFallback: !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+        ? 'http://10.0.2.2:3000'
+        : 'http://localhost:3000',
+  );
 
   static String get _baseUrl => '$origin/api/v1';
 
