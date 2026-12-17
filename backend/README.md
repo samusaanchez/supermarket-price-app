@@ -141,3 +141,11 @@ El cero solo cuenta si se envía como número o texto decimal; no se deduce de
 un campo vacío. Las respuestas del mapa no se guardan en caché. La validación
 no confirma que el comercio exista ni cambia el estado de las altas manuales.
 El histórico de Madrid sigue siendo una herramienta aparte de revisión.
+
+## Búsqueda por sucursal
+
+`GET /api/v1/productos/buscar` requiere autenticación y un único texto `q`
+de 2 a 200 caracteres tras retirar espacios al principio y al final.
+Sin `supermercado_id` la búsqueda es general y no asigna un precio de sucursal.
+Con un identificador válido solo devuelve productos con precio registrado en
+esa sucursal. Un identificador inválido da 400, no amplía la búsqueda.

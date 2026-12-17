@@ -179,18 +179,28 @@ async function getById(req, res) {
 }
 
 async function buscar(req, res) {
-  const q = (req.query.q || '').trim();
-  const supermercadoId = parseInt(req.query.supermercado_id, 10);
-  const tieneSuper = !isNaN(supermercadoId);
-
+  const rawQuery = req.query.q;
+  if (rawQuery !== undefined && typeof rawQuery !== 'string') {
+    return res.status(400).json({ error: { code: 'QUERY_INVALIDA', message: 'Envía un único texto de búsqueda.' } });
+  }
+  const q = (rawQuery ?? '').trim();
   if (q.length < 2) {
     return res.status(400).json({
-      error: {
-        code: 'QUERY_CORTA',
-        message: 'Escribe al menos 2 caracteres para buscar',
-      },
+      error: { code: 'QUERY_CORTA', message: 'Escribe al menos 2 caracteres para buscar' },
     });
   }
+  if (q.length > 200 || q.includes('\0')) {
+    return res.status(400).json({ error: { code: 'QUERY_INVALIDA', message: 'Usa un texto de hasta 200 caracteres.' } });
+  }
+
+  const rawStore = req.query.supermercado_id;
+  const tieneSuper = rawStore !== undefined;
+  // An invalid explicit branch must not become an unrestricted search.
+  if (tieneSuper && (typeof rawStore !== 'string' || rawStore !== rawStore.trim() ||
+      !/^[1-9][0-9]{0,9}$/.test(rawStore) || Number(rawStore) > 2147483647)) {
+    return res.status(400).json({ error: { code: 'SUPERMERCADO_INVALIDO', message: 'Indica un identificador de supermercado válido.' } });
+  }
+  const supermercadoId = tieneSuper ? Number(rawStore) : null;
 
   try {
     const params = [q];
@@ -235,7 +245,7 @@ async function buscar(req, res) {
 
     return res.json({ productos: rows, query: q });
   } catch (err) {
-    console.error('Error buscando productos:', err);
+    console.error('Error buscando productos:', err.code || err.name);
     return res.status(500).json({
       error: { code: 'ERROR_INTERNO', message: 'Algo falló' },
     });
