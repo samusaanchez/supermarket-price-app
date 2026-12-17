@@ -155,7 +155,7 @@ class _SearchScreenState extends State<SearchScreen> {
       itemCount: _resultados.length,
       itemBuilder: (context, index) {
         final p = _resultados[index];
-        final fotoUrl = p['foto_url'] as String?;
+        final fotoUrl = ApiClient.imageUrl(p['foto_url'] as String?);
         return ListTile(
           leading: ClipRRect(
             borderRadius: BorderRadius.circular(8),
@@ -164,7 +164,7 @@ class _SearchScreenState extends State<SearchScreen> {
               height: 48,
               child: fotoUrl != null
                   ? Image.network(
-                      ApiClient.imageUrl(fotoUrl),
+                      fotoUrl,
                       fit: BoxFit.cover,
                       errorBuilder: (_, __, ___) => const ColoredBox(
                         color: Color(0x11000000),
