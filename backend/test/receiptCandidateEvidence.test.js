@@ -204,9 +204,13 @@ test('compare current PostgreSQL text candidates with the shadow evidence matrix
     ('b500','SEMILLAS','TOSTADAS','500 g','BOLSA',NULL),
     ('c750','SEMILLAS','TOSTADAS','750 g','BOLSA',NULL),
     ('d1000','SEMILLAS','TOSTADAS','1 kg','BOLSA',NULL),
-    ('tea','TÉ','NEGRO','20 bolsas','CAJA',NULL);`);
-  const [seeds, tea] = await matchRows(client, [
+    ('tea','TÉ','NEGRO','20 bolsas','CAJA',NULL),
+    ('juice-red','ZUMO','NUBE ROJO','1 L','ENVASE',NULL),
+    ('juice-original','ZUMO','NUBE','1 L','ENVASE',NULL),
+    ('milk-prado','LECHE','PRADO','1 L','ENVASE',NULL);`);
+  const [seeds, tea, juice] = await matchRows(client, [
     { texto: 'SEMILLAS TOSTADAS', precio: 2.75 }, { texto: 'TÉ NEGRO', precio: 1.50 },
+    { texto: 'ZUMO NUBE ROJO', precio: 1.25 },
   ]);
   assert.equal(seeds.clasificacion, 'revisar');
   assert.equal(tea.clasificacion, 'auto');
@@ -215,6 +219,11 @@ test('compare current PostgreSQL text candidates with the shadow evidence matrix
   const base = toCandidates(seeds);
   assert.deepEqual(base.map(({ id }) => id), ['a250', 'b500', 'c750']);
   const extraFromVerifiedMapping = { id: 'd1000', size: '1 kg' };
+  const juiceCandidates = toCandidates(juice);
+  assert.equal(juiceCandidates[0].id, 'juice-red');
+  assert.ok(juiceCandidates.some(({ id }) => id === 'juice-original'));
+  assert.ok(!juiceCandidates.some(({ id }) => id === 'milk-prado'));
+  const misleadingCodeCandidate = { id: 'milk-prado', size: '1 L' };
   const scenarios = [
     ['same-branch observation', base, { observations: [observation('b500', 'branch-a', '2026-08-14')] }, 'b500', 'b500'],
     ['visible size', base, { size: '750 g' }, 'c750', 'c750'],
@@ -223,20 +232,38 @@ test('compare current PostgreSQL text candidates with the shadow evidence matrix
     ['ambiguous without evidence', base, {}, null, 'a250'],
     ['price similarity is not identity', base, { printedPrice: 2.75 }, null, 'a250'],
     ['text already correct', toCandidates(tea), {}, 'tea', 'tea'],
+    ['frequent lookalike observed in branch', juiceCandidates, {
+      size: '1 L', observations: [observation('juice-original', 'branch-a', '2026-08-14')],
+    }, 'juice-red', 'juice-original'],
+    ['OCR code error matches an unrelated verified product', [...juiceCandidates, misleadingCodeCandidate], {
+      size: '1 L', code: '00024', mappings: [mapping('milk-prado', '2026-08-14')],
+    }, 'juice-red', 'milk-prado', 'milk-prado'],
+    ['correct item absent from catalogue', base, { printedPrice: 2.75 }, 'not-in-catalogue', 'a250'],
   ];
   let labelled = 0;
+  const outcomes = { improved: 0, same: 0, worse: 0 };
+  let notInCatalogue = 0;
   let before = 0;
   let after = 0;
-  for (const [name, candidates, signal, expected, top] of scenarios) {
+  for (const [name, candidates, signal, expected, top, expectedCodeHint] of scenarios) {
     const shadow = propose({ ...context, ...signal, candidates });
     assert.equal(shadow.ordered[0], top, name);
     assert.equal(shadow.needsConfirmation, true, name);
-    assert.equal(shadow.codeHint, name === 'valid code outside text shortlist' ? 'd1000' : null, name);
-    if (expected !== null) {
+    assert.equal(shadow.codeHint, expectedCodeHint ?? (name === 'valid code outside text shortlist' ? 'd1000' : null), name);
+    assert.equal(reviewedChoice({ proposal: shadow, lineId: 'line-1', revision: 'r1', currentRevision: 'r1' }), null, name);
+    if (expected === 'not-in-catalogue') {
+      assert.ok(!shadow.ordered.includes(expected));
+      notInCatalogue++;
+    } else if (expected !== null) {
+      assert.ok(shadow.ordered.includes(expected), name);
       labelled++;
-      before += Number(candidates[0].id === expected);
-      after += Number(shadow.ordered[0] === expected);
+      const plainCorrect = Number(candidates[0].id === expected);
+      const shadowCorrect = Number(shadow.ordered[0] === expected);
+      before += plainCorrect;
+      after += shadowCorrect;
+      outcomes[shadowCorrect > plainCorrect ? 'improved' : shadowCorrect < plainCorrect ? 'worse' : 'same']++;
     }
   }
-  assert.deepEqual({ labelled, before, after }, { labelled: 5, before: 1, after: 4 });
+  assert.deepEqual({ labelled, before, after, notInCatalogue }, { labelled: 7, before: 3, after: 4, notInCatalogue: 1 });
+  assert.deepEqual(outcomes, { improved: 3, same: 2, worse: 2 });
 });
