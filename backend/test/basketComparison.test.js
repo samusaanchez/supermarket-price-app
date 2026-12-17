@@ -36,7 +36,7 @@ test('basket comparison ranks coverage before price and never substitutes anothe
   await client.query(`INSERT INTO listas_compra VALUES ($1,$2,'Cesta ficticia'), ($3,$2,'Vacía'), ($4,$5,'Otra cesta ficticia')`,
     [listId, owner, emptyListId, otherListId, otherOwner]);
   await client.query(`INSERT INTO productos (id,nombre,marca,tamano)
-    VALUES ($1,'Producto A','Marca ficticia','1 kg'), ($2,'Producto B','Marca ficticia','1 L')`, [productA, productB]);
+    VALUES ($1,'Yogur natural','Marca ficticia','125 g'), ($2,'Yogur natural','Marca ficticia','500 g')`, [productA, productB]);
   await client.query(`INSERT INTO lista_items VALUES
     ($1,$2,$3,3,'2026-12-01'), ($4,$2,$5,2,'2026-12-02'), ($6,$7,$3,5,'2026-12-01')`,
     [randomUUID(), listId, productA, randomUUID(), productB, randomUUID(), otherListId]);
@@ -60,7 +60,17 @@ test('basket comparison ranks coverage before price and never substitutes anothe
   assert.equal(first.items_count, 2);
   assert.deepEqual(first.supermercados.map((s) => [s.supermercado_id, s.productos_disponibles, s.total]),
     [[2, 2, '2.58'], [1, 2, '2.80'], [3, 0, '0.00']]);
-  assert.deepEqual(first.supermercados[0].items.map((i) => [i.cantidad, i.subtotal]), [[3, '0.60'], [2, '1.98']]);
+  const productLines = (branch) => branch.items.map((item) => [
+    item.producto_id, item.nombre, item.marca, item.tamano, item.cantidad, item.precio, item.subtotal,
+  ]);
+  assert.deepEqual(productLines(first.supermercados[0]), [
+    [productA, 'Yogur natural', 'Marca ficticia', '125 g', 3, '0.20', '0.60'],
+    [productB, 'Yogur natural', 'Marca ficticia', '500 g', 2, '0.99', '1.98'],
+  ]);
+  assert.deepEqual(productLines(first.supermercados[1]), [
+    [productA, 'Yogur natural', 'Marca ficticia', '125 g', 3, '0.10', '0.30'],
+    [productB, 'Yogur natural', 'Marca ficticia', '500 g', 2, '1.25', '2.50'],
+  ]);
   assert.ok(first.supermercados[2].items.every((i) => i.precio === null && i.subtotal === null));
 
   const other = await compare(otherListId, otherOwner);
