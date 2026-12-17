@@ -26,14 +26,17 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_submitting ||
+        context.read<AuthProvider>().restoringSavedSession ||
+        !_formKey.currentState!.validate())
+      return;
 
     setState(() => _submitting = true);
 
     final ok = await context.read<AuthProvider>().login(
-          email: _emailController.text.trim(),
-          password: _passwordController.text,
-        );
+      email: _emailController.text.trim(),
+      password: _passwordController.text,
+    );
 
     if (!mounted) return;
 
@@ -41,9 +44,9 @@ class _LoginScreenState extends State<LoginScreen> {
 
     if (!ok) {
       final error = context.read<AuthProvider>().lastError ?? 'Error';
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error)),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error)));
     }
     // Si ok: no hacemos nada aquí. main.dart detectará el cambio de estado
     // y mostrará la pantalla home automáticamente.
@@ -51,9 +54,11 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final auth = context.watch<AuthProvider>();
+    final busy = _submitting || auth.restoringSavedSession;
     return Scaffold(
       appBar: AppBar(title: const Text('Iniciar sesión')),
-      body: Padding(
+      body: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Form(
           key: _formKey,
@@ -95,7 +100,7 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
               const SizedBox(height: 24),
               FilledButton(
-                onPressed: _submitting ? null : _submit,
+                onPressed: busy ? null : _submit,
                 child: _submitting
                     ? const SizedBox(
                         height: 20,
@@ -104,9 +109,18 @@ class _LoginScreenState extends State<LoginScreen> {
                       )
                     : const Text('Entrar'),
               ),
+              if (auth.canRetrySavedSession)
+                TextButton(
+                  onPressed: busy ? null : auth.retrySavedSession,
+                  child: Text(
+                    auth.restoringSavedSession
+                        ? 'Comprobando la sesión…'
+                        : 'Reintentar sesión guardada',
+                  ),
+                ),
               const SizedBox(height: 16),
               TextButton(
-                onPressed: _submitting
+                onPressed: busy
                     ? null
                     : () {
                         Navigator.push(
