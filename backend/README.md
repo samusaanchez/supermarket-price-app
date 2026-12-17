@@ -45,9 +45,15 @@ usando la API normalmente; CORS no sustituye la autenticación.
    Se procesa un ticket por proceso a la vez, sin cola. Si está ocupado, la API
    devuelve `503` con `Retry-After`. Si una lectura supera 60 segundos, se
    termina su proceso de lectura y se devuelve `504`. La revisión manual
-   sigue disponible.
+   sigue disponible. La respuesta incluye avisos `revision.dudas` (índice del
+   candidato, desde cero) y `revision.omitidas` (número de línea de texto, desde
+   uno). No modifica los importes ni copia el texto omitido. La pantalla actual
+   aún no usa estos avisos para pedir revisión.
 3. `POST /tickets/emparejar` busca los productos del catálogo que encajan.
 4. `POST /tickets/:id/confirmar` escribe los precios después de la revisión.
+   Exige una sucursal activa y al menos un producto confirmado. La fecha de
+   compra, si se conoce, queda en el ticket; la fecha actual del precio todavía
+   es la de la aportación, no la de compra.
 
 `GET /tickets/:id/foto` devuelve los bytes solo al propietario con sesión.
 Los tickets nuevos se guardan fuera de `uploads`; los antiguos conservan sus
