@@ -126,6 +126,21 @@ test('OCR only accepts a dotted date when explicitly labelled with a full year',
   assert.equal(date('CUPON VALIDO HASTA FECHA: 3.08.2026'), null);
 });
 
+test('OCR omits whole abbreviated settlement labels without matching product text', () => {
+  const { lineas, revision } = analizarLineas([
+    'TARJ. CRÉD. 4,17', 'TARJ DEBITO: 4,17 EUR', 'PAGO TPV 4,17',
+    'ENTR. EFEC. 10,00 €', 'CAMB. 5,83', 'CAMB. 5;83',
+    'PAGO TPV JUGUETE 7,20', 'FUNDA TARJ. CRED. 3,40', 'CAMB. MARCHA 2,20',
+  ].join('\n'));
+  assert.deepEqual(lineas, [
+    { texto: 'PAGO TPV JUGUETE', precio: 7.20 },
+    { texto: 'FUNDA TARJ. CRED.', precio: 3.40 },
+    { texto: 'CAMB. MARCHA', precio: 2.20 },
+  ]);
+  assert.deepEqual(revision.omitidas, [1, 2, 3, 4, 5].map((linea) => ({ linea, motivo: 'pago_impuesto_o_cabecera' }))
+    .concat({ linea: 6, motivo: 'importe_final_no_claro' }));
+});
+
 test('OCR does not suggest bare settlement amounts as product prices', () => {
   const { lineas, revision } = analizarLineas([
     'CAFÉ MOLIDO 1,29', 'PAGO MÓVIL: 1,29 EUR', 'ENTREGADO 5,00',
