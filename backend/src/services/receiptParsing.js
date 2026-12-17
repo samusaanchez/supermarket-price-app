@@ -12,6 +12,8 @@ const RATE_AFTER_AMOUNT = /(?:€|EUR)?\s*\/\s*(?:kg|g|l|ml|uds?)\.?$/i;
 const RATE_SLASH_AT_END = /\/\s*(?:kg|g|l|ml|uds?)\.?$/i;
 const RATE_WORD_BEFORE = /\b(?:PRECIO(?: POR)?|POR)\s+(?:KG|G|L|ML|UDS?)\.?$/i;
 const RATE_MULTIPLIER = /(?:^|\s)\d+(?:[.,]\d+)?\s*(?:kg|g|l|ml|uds?)?\s*[x×@]$/i;
+// OCR can duplicate a multiplication glyph after a measured quantity.
+const REPEATED_MEASURE_MULTIPLIER = /(?:^|\s)\d+(?:[.,]\d+)?\s*(?:kg|g|l|ml|uds?)\s*[x×]\s*[x×]$/i;
 const AMOUNT_BEFORE_RATE = /\b\d{1,4}[.,]\d{2}\s*(?:€|EUR)?\s*$/i;
 const QUANTITY_SUFFIX = /(?:^|\s)[x×]\s*\d+$/i;
 const BROKEN_DECIMAL = /(?:^|\s)(?:\d{1,4}[:;]\d{2}|[Il]\d{0,3}[.,]\d{2}|\d{1,4}[.,]\d[Oo])\s*(?:€|EUR)?$/;
@@ -64,7 +66,7 @@ function analizarLineas(textoCrudo) {
     const prefix = line.slice(0, found.index);
     const rate = RATE_SLASH_AT_END.exec(prefix);
     if (RATE_WORD_BEFORE.test(normalize(prefix)) || RATE_MULTIPLIER.test(prefix) ||
-        (rate && !AMOUNT_BEFORE_RATE.test(prefix.slice(0, rate.index)))) {
+        REPEATED_MEASURE_MULTIPLIER.test(prefix) || (rate && !AMOUNT_BEFORE_RATE.test(prefix.slice(0, rate.index)))) {
       omit('detalle_de_unidad');
       continue;
     }
