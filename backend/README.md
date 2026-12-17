@@ -48,7 +48,10 @@ usando la API normalmente; CORS no sustituye la autenticación.
    el modelo durante la lectura. Si no está disponible, devuelve `503` y la
    edición manual sigue funcionando.
    Se procesa un ticket por proceso a la vez, sin cola. Si está ocupado, la API
-   devuelve `503` con `Retry-After`. Si una lectura supera 60 segundos, se
+   devuelve `503` con `Retry-After`. Una cuenta puede iniciar seis lecturas
+   por minuto por proceso. Al superar ese límite, recibe `429` con
+   `Retry-After`. Un rechazo por falta de capacidad no consume intentos.
+   Si una lectura supera 60 segundos, se
    termina su proceso de lectura y se devuelve `504`. La revisión manual
    sigue disponible. Para OCR, usa JPEG o PNG: ambos pasaron con el ticket
    sintético. Guardar un HEIC no implica poder leerlo; el HEIC sintético no fue
