@@ -16,7 +16,10 @@ curl http://localhost:3000/api/v1/ping
 ```
 
 Las migraciones requieren acceso a la base de datos PostgreSQL y a las
-extensiones `pg_trgm` y `unaccent`. Para generar un secreto aleatorio local
+extensiones `pg_trgm` y `unaccent`. En una base nueva, ejecuta una vez
+`CREATE EXTENSION IF NOT EXISTS pg_trgm;` y
+`CREATE EXTENSION IF NOT EXISTS unaccent;` antes de migrar. Los datos iniciales
+son de demostración, no precios vigentes. Para generar un secreto aleatorio local
 puedes usar `openssl rand -hex 32`. Los tokens de acceso y de renovación tienen
 plazos separados, configurables en `.env`.
 
