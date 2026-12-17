@@ -60,10 +60,15 @@ def preview(stream):
     choices = defaultdict(set)
     review = defaultdict(set)
     loads = set()
+    missing_loads = 0
     for raw in records:
         if None in raw or any(raw[k] is None for k in REQUIRED_FIELDS):
             raise ValueError(f'Fila CSV incompleta o con columnas extra: línea {records.line_num}')
         r = {k: raw[k].strip() for k in REQUIRED_FIELDS}
+        if r['fx_carga']:
+            loads.add(r['fx_carga'])
+        else:
+            missing_loads += 1
         if r['id_epigrafe'] not in FOOD_SELF_SERVICE or r['id_situacion_local'] != '1':
             continue
         local_id = r['id_local']
@@ -73,8 +78,6 @@ def preview(stream):
         if not chain:
             review[local_id].add('rotulo_no_reconocido')
             continue
-        if r['fx_carga']:
-            loads.add(r['fx_carga'])
         if r['id_tipo_acceso_local'] != '1':
             review[local_id].add('sin_entrada_independiente')
             continue
@@ -111,6 +114,7 @@ def preview(stream):
         'fuente': SOURCE, 'esquema': SCHEMA, 'epigrafes': CLASSIFICATION,
         'atribucion': 'Ayuntamiento de Madrid, Censo de locales y actividades (transformado)',
         'licencia_datos': LICENSE, 'fechas_carga': sorted(loads),
+        'filas_sin_fecha_carga': missing_loads,
         'candidatos': len(candidates),
         'por_cadena': dict(sorted(Counter(c['cadena'] for c in candidates).items())),
         'locales_fuera_de_la_previsualizacion': sum(bool(v) for v in review.values()),
