@@ -102,7 +102,7 @@ function parsearLineas(textoCrudo) {
 const MADRID_DAY = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit',
 });
-const NOT_PURCHASE_DATE = /\b(?:CADUCIDAD|CADUCA|CONSUMO PREFERENTE|CONSUMIR ANTES|VENCE|LOTE|PROMOCION|OFERTA|VALE|CUPON|VALID[AO] (?:HASTA|DESDE)|DEVOLUCIONES?|PAGO|TARJETA|CAJERO)\b/i;
+const NOT_PURCHASE_DATE = /\b(?:CADUCIDAD|CADUCA|CONSUMO PREFERENTE|CONSUMIR ANTES|VENCE|LOTE|PROMOCION|OFERTA|VALE|CUPON|VALID[AO] (?:HASTA|DESDE)|DEVOLUCION(?:ES)?|PAGO|TARJETA|CAJERO)\b/i;
 
 function calendarDay(now) {
   const parts = Object.fromEntries(MADRID_DAY.formatToParts(now).map(({ type, value }) => [type, value]));
