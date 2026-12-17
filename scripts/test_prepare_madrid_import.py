@@ -13,6 +13,15 @@ def candidate(ident, x=440355.59, y=4472282.53, chain='Alcampo', address='Paseo 
             'direccion': address, 'x_utm': x, 'y_utm': y}
 
 
+def preview_rows(rows):
+    stream = io.StringIO()
+    writer = csv.DictWriter(stream, delimiter=';', fieldnames=sorted(REQUIRED_FIELDS))
+    writer.writeheader()
+    writer.writerows(rows)
+    stream.seek(0)
+    return preview(stream)
+
+
 class PrepareMadridImportTest(unittest.TestCase):
     def test_transforms_and_flags_same_chain_without_merging(self):
         a = candidate('1')
@@ -38,6 +47,35 @@ class PrepareMadridImportTest(unittest.TestCase):
         self.assertEqual(summary['locales_con_posibles_coincidencias_bd'], 1)
         self.assertEqual(rows[0]['posibles_coincidencias_bd'], [{'id': 7, 'distancia_m': 31.0}])
 
+
+    def test_multiple_activities_count_one_candidate_per_municipal_local(self):
+        store = {'id_local': '9090001', 'id_epigrafe': '471102',
+                 'id_situacion_local': '1', 'id_tipo_acceso_local': '1',
+                 'rotulo': 'ALCAMPO', 'desc_distrito_local': 'Distrito ficticio',
+                 'coordenada_x_local': '440355.59', 'coordenada_y_local': '4472282.53',
+                 'clase_vial_edificio': 'PASEO', 'desc_vial_edificio': 'DE PRUEBA',
+                 'num_edificio': '000010', 'fx_carga': '16/12/2026'}
+        same_location = {**store, 'id_epigrafe': '471101'}
+        related_activity = {**store, 'id_epigrafe': '472201'}
+        for rows in ([store, same_location, related_activity],
+                     [related_activity, same_location, store]):
+            with self.subTest(rows=rows):
+                summary, candidates = preview_rows(rows)
+                self.assertEqual(summary['por_cadena'], {'Alcampo': 1})
+                self.assertEqual(summary['motivos_revision'], {})
+                self.assertEqual([(c['id_local'], c['direccion']) for c in candidates],
+                                 [('9090001', 'PASEO DE PRUEBA 10')])
+
+        # Two qualifying records for the same local disagree. Do not pick the
+        # first/last row or turn the disagreement into a second candidate.
+        conflicting = {**same_location, 'num_edificio': '000012'}
+        for rows in ([store, related_activity, conflicting],
+                     [conflicting, related_activity, store]):
+            with self.subTest(rows=rows):
+                summary, candidates = preview_rows(rows)
+                self.assertEqual(candidates, [])
+                self.assertEqual(summary['locales_fuera_de_la_previsualizacion'], 1)
+                self.assertEqual(summary['motivos_revision'], {'registros_discrepantes': 1})
 
     def test_preview_reports_dates_even_on_excluded_rows(self):
         stream = io.StringIO()
