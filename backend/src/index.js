@@ -1,7 +1,7 @@
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
-const path = require('path');
+const { getCatalogPhoto } = require('./services/receiptPhotos');
 const authRoutes = require('./routes/auth');
 const supermercadosRoutes = require('./routes/supermercados');
 
@@ -17,8 +17,8 @@ const reclamacionesRoutes = require('./routes/reclamaciones');
 app.use(cors());
 app.use(express.json());
 
-// Sirve las fotos subidas (backend/uploads) en /uploads.
-app.use('/uploads', express.static(path.join(__dirname, '..', 'uploads')));
+// Serve registered catalog photos, not the shared upload directory.
+app.get('/uploads/:filename', getCatalogPhoto);
 
 app.get('/api/v1/ping', (req, res) => {
   res.json({ message: 'pong' });
@@ -27,13 +27,15 @@ app.get('/api/v1/ping', (req, res) => {
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/supermercados', supermercadosRoutes);
 
-app.listen(PORT, () => {
-  console.log(`API escuchando en http://localhost:${PORT}`);
-});
-
 app.use('/api/v1/categorias', categoriasRoutes);
 app.use('/api/v1/productos', productosRoutes);
 app.use('/api/v1/listas', listasRoutes);
 app.use('/api/v1/tickets', ticketsRoutes);
 app.use('/api/v1/fotos', fotosRoutes);
 app.use('/api/v1/reclamaciones', reclamacionesRoutes);
+
+if (require.main === module) {
+  app.listen(PORT, () => console.log(`API escuchando en http://localhost:${PORT}`));
+}
+
+module.exports = app;
