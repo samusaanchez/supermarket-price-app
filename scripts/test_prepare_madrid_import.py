@@ -1,8 +1,11 @@
+import csv
+import io
 import unittest
 
 from pyproj import Transformer
 
-from prepare_madrid_import import prepare
+from prepare_madrid_import import NOVEMBER_2026_SOURCE, prepare, source_for_snapshot
+from preview_madrid_stores import REQUIRED_FIELDS, SOURCE, preview
 
 
 def candidate(ident, x=440355.59, y=4472282.53, chain='Alcampo', address='Paseo de Prueba 1'):
@@ -34,6 +37,30 @@ class PrepareMadridImportTest(unittest.TestCase):
         summary, rows = prepare([row], [{'id': 7, 'cadena': 'Carrefour Express', 'lat': lat, 'lng': lng}])
         self.assertEqual(summary['locales_con_posibles_coincidencias_bd'], 1)
         self.assertEqual(rows[0]['posibles_coincidencias_bd'], [{'id': 7, 'distancia_m': 31.0}])
+
+
+    def test_preview_reports_dates_even_on_excluded_rows(self):
+        stream = io.StringIO()
+        fields = sorted(REQUIRED_FIELDS)
+        writer = csv.DictWriter(stream, delimiter=';', fieldnames=fields)
+        writer.writeheader()
+        writer.writerow({'id_situacion_local': '2', 'fx_carga': '09/12/2026'})
+        writer.writerow({'id_situacion_local': '2', 'fx_carga': '10/12/2026'})
+        writer.writerow({'id_situacion_local': '2'})
+        stream.seek(0)
+        summary, rows = preview(stream)
+        self.assertEqual(rows, [])
+        self.assertEqual(summary['fechas_carga'], ['09/12/2026', '10/12/2026'])
+        self.assertEqual(summary['filas_sin_fecha_carga'], 1)
+        with self.assertRaises(ValueError):
+            source_for_snapshot(summary, 'historico-2026-11')
+
+    def test_archive_uses_official_resource_and_enforces_load_date(self):
+        input_summary = {'fuente': SOURCE, 'fechas_carga': ['09/12/2026'], 'filas_sin_fecha_carga': 0}
+        self.assertEqual(source_for_snapshot(input_summary, 'vigente'), SOURCE)
+        self.assertEqual(source_for_snapshot(input_summary, 'historico-2026-11'), NOVEMBER_2026_SOURCE)
+        with self.assertRaises(ValueError):
+            source_for_snapshot({**input_summary, 'fechas_carga': ['30/11/2026']}, 'historico-2026-11')
 
 
 if __name__ == '__main__':
