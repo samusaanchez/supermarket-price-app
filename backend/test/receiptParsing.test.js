@@ -63,6 +63,16 @@ test('OCR separates payment lines and reports ambiguity without rewriting amount
 });
 
 
+test('OCR does not suggest bare settlement amounts as product prices', () => {
+  const { lineas, revision } = analizarLineas([
+    'CAFÉ MOLIDO 1,29', 'PAGO MÓVIL: 1,29 EUR', 'ENTREGADO 5,00',
+    'A DEVOLVER: 3,71 €', 'COBRADO 1,29', 'CAFÉ MÓVIL 0,95',
+  ].join('\n'));
+  assert.deepEqual(lineas, [{ texto: 'CAFÉ MOLIDO', precio: 1.29 }, { texto: 'CAFÉ MÓVIL', precio: 0.95 }]);
+  assert.deepEqual(revision.omitidas, [2, 3, 4, 5].map((linea) => ({ linea, motivo: 'pago_impuesto_o_cabecera' })));
+});
+
+
 test('OCR only suggests an unambiguous header date and uses the Madrid day', () => {
   const midnightMadrid = new Date('2026-12-16T23:05:00Z');
   const date = (text) => parsearCabecera(text, midnightMadrid).fecha;
