@@ -34,7 +34,11 @@ class _UploadTicketScreenState extends State<UploadTicketScreen> {
   // Abre galería o cámara.
   Future<void> _elegir(ImageSource source) async {
     try {
-      final img = await _picker.pickImage(source: source, imageQuality: 85);
+      final img = await _picker.pickImage(
+        source: source,
+        imageQuality: 85,
+        requestFullMetadata: false,
+      );
       if (img == null) return; // el usuario canceló
       await _usarImagen(img);
     } catch (e) {
