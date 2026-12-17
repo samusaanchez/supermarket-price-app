@@ -39,4 +39,65 @@ void main() {
       );
     },
   );
+
+  test('OCR preserves civic suffixes and does not guess a missing suffix', () {
+    final plain = {'id': 10, 'cadena': 'Dia', 'direccion': 'Calle Ficticia 28'};
+    final portalA = {
+      'id': 11,
+      'cadena': 'Dia',
+      'direccion': 'Calle Ficticia 28 A',
+    };
+    final portalB = {
+      'id': 12,
+      'cadena': 'Dia',
+      'direccion': 'Calle Ficticia 28 B',
+    };
+    expect(
+      TicketsService.suggestStore(
+        [plain, portalA, portalB],
+        'Dia',
+        'C/ Ficticia 28 A, 28000 Madrid',
+      ),
+      11,
+    );
+    expect(
+      TicketsService.suggestStore(
+        [portalA, portalB],
+        'Dia',
+        'C/ Ficticia 28 b',
+      ),
+      12,
+    );
+    expect(
+      TicketsService.suggestStore(
+        [plain, portalA, portalB],
+        'Dia',
+        'C/ Ficticia 28',
+      ),
+      10,
+    );
+    expect(
+      TicketsService.suggestStore([portalA, portalB], 'Dia', 'C/ Ficticia 28'),
+      isNull,
+    );
+    expect(
+      TicketsService.suggestStore([plain, portalA], 'Dia', 'C/ Ficticia 28 B'),
+      isNull,
+    );
+    expect(
+      TicketsService.suggestStore([plain, portalA], 'Dia', 'C/ Ficticia 28A'),
+      isNull,
+    );
+    expect(
+      TicketsService.suggestStore(
+        [
+          portalA,
+          {...portalA, 'id': 13},
+        ],
+        'Dia',
+        'C/ Ficticia 28 A',
+      ),
+      isNull,
+    );
+  });
 }
