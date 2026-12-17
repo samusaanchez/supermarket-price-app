@@ -87,7 +87,8 @@ líneas y el ticket debe seguir pendiente hasta la revisión y confirmación.
 
 Crea una base PostgreSQL local **vacía y desechable** cuyo nombre empiece por
 `receipt_smoke_`. Usa una cuenta local que pueda activar `pg_trgm` y `unaccent`.
-Desde `backend`, apunta a esa base y ejecuta la prueba:
+Desde `backend`, con `spa.traineddata` ya cargado para no descargarlo durante
+la prueba, apunta a esa base y ejecuta:
 
 ```bash
 RECEIPT_FLOW_SMOKE_DB=postgresql://usuario@127.0.0.1:5432/receipt_smoke_local \
