@@ -1,0 +1,115 @@
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+
+// Shadow prototype. This file is not called by the API or the app. Inputs
+// stand in for evidence vetted upstream; text scores and prices prove no identity.
+// Observation rows are the current non-revoked snapshot, with original observation
+// dates. Mapping rows are an event stream and may carry revocations. Include all
+// referenced products in candidates before cutting a text-only shortlist.
+const DAY = 86400000;
+function day(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const ms = Date.parse(`${value}T00:00:00Z`);
+  return Number.isFinite(ms) && new Date(ms).toISOString().startsWith(value) ? ms / DAY : null;
+}
+
+function propose({ branchId, asOf, code, size, candidates, observations = [], mappings = [], maxObservationAgeDays, maxMappingAgeDays }) {
+  const until = day(asOf);
+  const eligibleDate = (date) => date !== null && until !== null && date <= until;
+  const fresh = (date, maxAge) => eligibleDate(date) && Number.isInteger(maxAge) && maxAge >= 0 && until - date <= maxAge;
+  const dateByProduct = new Map();
+  for (const row of observations) {
+    const date = day(row.date);
+    if (branchId == null || row.branchId !== branchId || row.state !== 'verified' || !fresh(date, maxObservationAgeDays)) continue;
+    dateByProduct.set(row.productId, Math.max(dateByProduct.get(row.productId) ?? -Infinity, date));
+  }
+
+  // Resolve the evidence lifecycle before age filtering: a newer correction
+  // must not reveal an older mapping again. On the same day, revocation wins.
+  const newestByProduct = new Map();
+  for (const row of mappings) {
+    const date = day(row.date);
+    if (branchId == null || row.branchId !== branchId || !code || row.code !== code ||
+        !['verified', 'revoked'].includes(row.state) || !eligibleDate(date)) continue;
+    const previous = newestByProduct.get(row.productId);
+    if (!previous || date > previous.date || (date === previous.date && row.state === 'revoked')) {
+      newestByProduct.set(row.productId, { date, state: row.state });
+    }
+  }
+  const mapped = [...newestByProduct].filter(([, row]) => row.state === 'verified' && fresh(row.date, maxMappingAgeDays));
+  const exact = mapped.length === 1 ? candidates.find(({ id }) => id === mapped[0][0]) : null;
+  const codeHint = exact && (!size || size === exact.size) ? exact.id : null;
+  const rank = (entry) => [Number(entry.id === codeHint), !size || !entry.size ? 0 : size === entry.size ? 1 : -1,
+    dateByProduct.get(entry.id) ?? -Infinity, Number.isFinite(entry.textScore) ? entry.textScore : 0];
+  const ordered = [...candidates].sort((left, right) => {
+    const a = rank(left);
+    const b = rank(right);
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] > b[i] ? -1 : 1;
+    return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
+  });
+  return { ordered: ordered.map(({ id }) => id), codeHint, needsConfirmation: true };
+}
+
+// A review choice must refer to this line and to the same evidence revision.
+// No return value from propose constitutes a confirmation or a price write.
+function reviewedChoice({ proposal, lineId, revision, selection, currentRevision }) {
+  if (revision == null || revision !== currentRevision || lineId !== selection?.lineId ||
+      !proposal.ordered.includes(selection?.productId)) return null;
+  return selection.productId;
+}
+
+const context = { branchId: 'branch-a', asOf: '2026-08-15', maxObservationAgeDays: 10, maxMappingAgeDays: 20 };
+const small = { id: 'small', size: '250 g', textScore: 0.99 };
+const large = { id: 'large', size: '500 g', textScore: 0.40 };
+const observation = (productId, branchId, date, state = 'verified') => ({ productId, branchId, date, state });
+const mapping = (productId, date, state = 'verified', branchId = 'branch-a') =>
+  ({ productId, branchId, date, state, code: '00024' });
+
+test('shadow ranking uses only recent verified evidence at the exact branch', () => {
+  const result = propose({ ...context, candidates: [small, large], observations: [
+    observation('small', 'branch-b', '2026-08-15'), observation('small', 'branch-a', '2026-08-04'),
+    observation('small', 'branch-a', '2026-08-15', 'unverified'), observation('small', 'branch-a', '2026-08-16'),
+    observation('large', 'branch-a', '2026-08-13'),
+  ] });
+  assert.deepEqual(result, { ordered: ['large', 'small'], codeHint: null, needsConfirmation: true });
+  assert.deepEqual(propose({ ...context, candidates: [{ ...small, price: 1.33 }], printedPrice: 1.33 }),
+    { ordered: ['small'], codeHint: null, needsConfirmation: true });
+});
+
+test('same-branch article codes can suggest a candidate but do not confirm it', () => {
+  const input = { ...context, code: '00024', candidates: [small, large], mappings: [mapping('large', '2026-08-05')] };
+  assert.deepEqual(propose(input), { ordered: ['large', 'small'], codeHint: 'large', needsConfirmation: true });
+  assert.equal(propose({ ...input, candidates: [small,
+    { id: 'second', textScore: 0.9 }, { id: 'third', textScore: 0.8 }, large],
+  }).ordered[0], 'large'); // The verified code finds a match outside the text-only top three.
+  assert.equal(propose({ ...input, code: '24' }).codeHint, null);
+  assert.deepEqual(propose({ ...input, size: '250 g' }), { ordered: ['small', 'large'], codeHint: null, needsConfirmation: true });
+  assert.equal(propose({ ...input, branchId: 'branch-b' }).codeHint, null);
+  assert.equal(propose({ ...input, asOf: undefined }).codeHint, null);
+});
+
+test('conflicting, stale, revoked or replaced codes do not silently resolve identity', () => {
+  const input = { ...context, code: '00024', candidates: [small, large] };
+  const first = mapping('large', '2026-08-05');
+  const second = mapping('small', '2026-08-13');
+  const withdrawn = mapping('large', '2026-08-05', 'revoked');
+  assert.equal(propose({ ...input, mappings: [first, second] }).codeHint, null);
+  assert.equal(propose({ ...input, candidates: [small], mappings: [first, second] }).codeHint, null);
+  assert.equal(propose({ ...input, mappings: [withdrawn, first] }).codeHint, null);
+  assert.equal(propose({ ...input, mappings: [mapping('large', '2026-07-10')] }).codeHint, null);
+  assert.equal(propose({ ...input, mappings: [first, mapping('large', '2026-08-08', 'revoked'), second] }).codeHint, 'small');
+  assert.equal(propose({ ...input, mappings: [first, mapping('small', '2026-08-16')] }).codeHint, 'large');
+});
+
+test('a package-size conflict ranks below unknown size and a correction invalidates old review', () => {
+  const proposal = propose({ ...context, size: '250 g', candidates: [large, { id: 'unknown', textScore: 0.15 }, small],
+    observations: [observation('large', 'branch-a', '2026-08-15')] });
+  assert.deepEqual(proposal.ordered, ['small', 'unknown', 'large']);
+  const review = { proposal, lineId: 'line-1', revision: 2, currentRevision: 2 };
+  const selection = { lineId: 'line-1', productId: 'small' };
+  assert.equal(reviewedChoice(review), null);
+  assert.equal(reviewedChoice({ ...review, selection }), 'small');
+  assert.equal(reviewedChoice({ ...review, selection, currentRevision: 3 }), null);
+  assert.equal(reviewedChoice({ ...review, selection: { ...selection, lineId: 'line-2' } }), null);
+  assert.equal(reviewedChoice({ ...review, selection: { ...selection, productId: 'other' } }), null);
+});
