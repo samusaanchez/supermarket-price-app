@@ -63,3 +63,43 @@ confianza disponible cuando se confirmó el dato; no se propagan por cadena.
 [alcampo]: https://www.compraonline.alcampo.es/content/sup_639_8429674233503416421
 [off]: https://world.openfoodfacts.org/data
 [prices]: https://prices.openfoodfacts.org/about
+
+## Revisión de los seis pares y el caso Alcampo
+
+| Censo | Comprobación exterior | Decisión del piloto |
+| --- | --- | --- |
+| Lidl, Tirso de Molina 16 (dos IDs) | [Una ficha oficial en el 16][lidl-tirso]. | Un solo local anunciado; no elegir un ID por orden. |
+| Ahorramas, José del Hierro 55 y 57 | [Una ficha oficial para el 55–57][ah-hierro]. | Tratar como un establecimiento; elegir registro y acceso al revisar. |
+| Carrefour, Conde de Peñalver 15 y 17 | [La ficha de Carrefour Market sitúa el local en el 15][car-penalver]. | El 15 tiene respaldo; no cargar el 17 como segundo local. |
+| Ahorramas, Víctor Manuel III 9 y 11 A | [Ahorramas publica el 11][ah-victor]. | El 9 no queda corroborado; revisar el sufijo del 11 A. |
+| Mercadona, Pintor Juan Gris 3 y San Germán 6 | [Mercadona indica el 3][merc-gris]; [Alimarket describe la esquina con San Germán 6][ali-gris]. | No duplicar esa esquina. |
+| Dia, Oña 119 y 123 | [Dia publica el 123][dia-ona]. | El 123 tiene respaldo; dejar el 119 pendiente. |
+| Alcampo, Paseo de la Esperanza 45 | La [ficha oficial de Alcampo][alcampo] indica 51. | Mantener fuera hasta comprobar el acceso y la correspondencia; no sustituir números a ciegas. |
+
+Por cercanía no se demuestra una baja ni la inexistencia de otro local. Las
+fichas sirven para comprobar muestras; no sustituyen el censo ni implican
+permiso para redistribuir bases comerciales.
+
+## Ensayo de importación idempotente
+
+La migración `015` añade una referencia de procedencia separada del ID de la
+app. El importador arranca en modo simulación de solo lectura. Requiere un JSON
+local con la salida `--include-candidates` y otro con una lista revisada a mano
+(`id_local`, `aprobado: true`, `evidencia_url` de la cadena). No selecciona filas
+por sí solo. El ensayo con `--apply` solo admite una BD en loopback y registra
+locales nuevos **inactivos**. Una segunda ejecución reconoce el mismo origen e
+ID; las coincidencias próximas se dejan pendientes y no cambia tiendas
+existentes. Nunca aplicar a la BD de trabajo sin revisar el plan de salida.
+
+Desde `backend`, con `MADRID_IMPORT_DB` apuntando a una base local de pruebas ya
+migrada, `node scripts/importMadridStores.js candidatos.json revisados.json`
+hace la simulación. Las pruebas de PostgreSQL leen `MADRID_IMPORT_TEST_DB` y
+usan tablas temporales. No se han importado ni publicado sucursales reales.
+
+[lidl-tirso]: https://www.lidl.es/s/es-ES/tiendas/madrid/plaza-tirso-de-molina-16/
+[ah-hierro]: https://www.ahorramas.com/encuentra-tu-tienda/comunidad-de-madrid/madrid/c-de-jose-del-hierro-numero55-numero57.html
+[ah-victor]: https://www.ahorramas.com/encuentra-tu-tienda/comunidad-madrid/madrid/c-de-victor-manuel-iii-numero11.html
+[car-penalver]: https://www.carrefour.es/tiendas-carrefour/supermercados/carrefour-market/conde_de_penalver_-_s.aspx
+[merc-gris]: https://info.mercadona.es/es/actualidad/madrid-mercadona-inaugura-una-nueva-tienda-eficiente-en-madrid/news
+[ali-gris]: https://www.alimarket.es/alimentacion/establecimiento/1081103-2026-2579470/mercadona
+[dia-ona]: https://www.dia.es/tiendas/buscador-tiendas/madrid/madrid/28050

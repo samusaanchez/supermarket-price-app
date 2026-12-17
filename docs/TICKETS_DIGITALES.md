@@ -54,3 +54,19 @@ selector ni la importación de tickets digitales.
 [boe]: https://www.boe.es/buscar/pdf/2012/BOE-A-2012-14696-consolidado.pdf
 [openprices]: https://prices.openfoodfacts.org/about
 [off]: https://world.openfoodfacts.org/data
+
+## Prototipo local de PDF
+
+Desde `backend`, con `pdfinfo` y `pdftotext` de Poppler instalados:
+
+```bash
+node scripts/previewDigitalReceipt.js test/ticket-digital-synthetic.pdf
+node --test test/digitalReceipt.test.js
+```
+
+Acepta un PDF local de hasta 5 MiB y cinco páginas. Devuelve solo un resumen por
+defecto; `--include-draft` muestra los artículos sugeridos para revisión. No
+sube ni copia el archivo, no abre enlaces ni guarda precios. Un PDF sin texto
+pasa al flujo alternativo de OCR. Solo se ha probado con documentos sintéticos:
+no se supone que los formatos de cada cadena sean iguales. Aún no es una opción
+de subida en la app. No añadas PDFs reales a Git ni pegues su borrador en logs.
