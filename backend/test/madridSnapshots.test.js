@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { compare } = require('../scripts/compareMadridSnapshots');
 const SOURCE = 'https://datos.madrid.es/dataset/200085-0-censo-locales/resource/200085-5-censo-locales';
-const snapshot = (fecha, ...sucursales) => ({ fuente: SOURCE, crs_origen: 'EPSG:25830', crs_destino: 'EPSG:4326', fechas_carga: [fecha],
+const snapshot = (fecha, ...sucursales) => ({ fuente: SOURCE, crs_origen: 'EPSG:25830', crs_destino: 'EPSG:4326', fechas_carga: [fecha], filas_sin_fecha_carga: 0,
   transformados: sucursales.length, sucursales,
   por_cadena: Object.fromEntries([...new Set(sucursales.map((r) => r.cadena))]
     .map((cadena) => [cadena, sucursales.filter((r) => r.cadena === cadena).length])) });
@@ -72,4 +72,15 @@ test('census diff requires both ETRS89 loads after the coordinate transition', (
     assert.throws(() => compare(ambiguous, later), /posteriores al 15\/09\/2017/);
     assert.throws(() => compare(earlier, ambiguous), /posteriores al 15\/09\/2017/);
   }
+});
+
+
+test('census diff requires explicit coverage of load dates on both current files', () => {
+  const previous = snapshot('15/12/2026', row('1001'));
+  const next = snapshot('16/12/2026', row('1001'));
+  for (const value of [undefined, null, '0', 1]) {
+    assert.throws(() => compare({ ...previous, filas_sin_fecha_carga: value }, next), /completa/);
+    assert.throws(() => compare(previous, { ...next, filas_sin_fecha_carga: value }), /completa/);
+  }
+  assert.equal(compare(previous, next).por_estado.sin_cambio, 1);
 });
