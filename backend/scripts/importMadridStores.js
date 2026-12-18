@@ -128,7 +128,13 @@ async function importStores(client, preview, reviews, { apply = false } = {}) {
 
 function loadJson(path) {
   if (!fs.statSync(path).isFile() || fs.statSync(path).size > 4 * 1024 * 1024) throw new Error('Archivo JSON no válido o mayor de 4 MiB.');
-  return JSON.parse(fs.readFileSync(path, 'utf8'));
+  const bytes = fs.readFileSync(path);
+  try {
+    // Keep rejecting a leading BOM as before, and do not replace malformed bytes.
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes));
+  } catch {
+    throw new Error('Archivo JSON local no válido.');
+  }
 }
 
 async function main(args) {
