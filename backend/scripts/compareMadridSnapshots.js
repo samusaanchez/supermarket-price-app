@@ -17,7 +17,7 @@ function normal(value) {
 }
 
 function censusDate(values) {
-  const match = Array.isArray(values) && values.length === 1 && /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(values[0]);
+  const match = Array.isArray(values) && values.length === 1 && typeof values[0] === 'string' && /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(values[0]);
   if (!match) throw new Error('Cada versión necesita una sola fecha censal DD/MM/AAAA.');
   const [, day, month, year] = match;
   const iso = `${year}-${month}-${day}`;
