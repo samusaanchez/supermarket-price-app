@@ -35,7 +35,9 @@ function inputRows(preview, reviewed) {
   const map = new Map(preview.sucursales.map((row) => [row.id_local, row]));
   if (map.size !== preview.sucursales.length) throw new Error('Identificador municipal repetido en el censo.');
   const seen = new Set();
-  const date = preview.fechas_carga?.length === 1 && /^([0-9]{2})\/([0-9]{2})\/([0-9]{4})$/.exec(preview.fechas_carga[0]);
+  const dates = preview.fechas_carga;
+  const date = Array.isArray(dates) && dates.length === 1 && typeof dates[0] === 'string' &&
+    /^([0-9]{2})\/([0-9]{2})\/([0-9]{4})$/.exec(dates[0]);
   if (!date) throw new Error('No se pudo determinar una fecha única para el censo.');
   const iso = `${date[3]}-${date[2]}-${date[1]}`;
   const utc = new Date(`${iso}T00:00:00Z`);
