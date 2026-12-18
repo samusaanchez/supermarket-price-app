@@ -162,6 +162,47 @@ test('real HTTP cycle: upload a synthetic receipt, review it and publish a branc
     { producto_id: productId, texto_ocr: milk.texto, precio: milk.precio },
     { producto_id: null, texto_ocr: rice.texto, precio: rice.precio },
   ] };
+  await t.test('another account cannot list, read or confirm the owner pending receipt', async () => {
+    const otherCredentials = { email: 'receipt-smoke-other@example.invalid', password: randomUUID() };
+    assert.equal((await request('/auth/register', { method: 'POST', body: otherCredentials })).status, 201);
+    const otherLogin = await request('/auth/login', { method: 'POST', body: otherCredentials });
+    assert.equal(otherLogin.status, 200);
+    const { accessToken: otherBearer } = await otherLogin.json();
+    const ownList = await request('/tickets', { bearer });
+    assert.equal(ownList.status, 200);
+    assert.equal(ownList.headers.get('cache-control'), 'no-store');
+    assert.deepEqual((await ownList.json()).tickets.map(({ id }) => id), [ticket.id]);
+    const otherList = await request('/tickets', { bearer: otherBearer });
+    assert.equal(otherList.status, 200);
+    assert.equal(otherList.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await otherList.json(), { tickets: [] });
+
+    const ticketState = async () => (await conn.query(`SELECT estado, supermercado_id, fecha_compra, updated_at
+      FROM tickets WHERE id = $1`, [ticket.id])).rows;
+    const priceHistory = async () => (await conn.query('SELECT count(*)::int AS count FROM precios_historico')).rows;
+    const uploadCounters = async () => (await conn.query(`SELECT id, tickets_subidos FROM usuarios
+      WHERE email IN ($1, $2) ORDER BY id`, [credentials.email, otherCredentials.email])).rows;
+    const stateBefore = await ticketState();
+    const historyBefore = await priceHistory();
+    const countersBefore = await uploadCounters();
+    assert.equal(countersBefore.length, 2);
+    const missingId = randomUUID();
+    for (const [suffix, params] of [['', {}], ['/confirmar', { method: 'POST', body }]]) {
+      const options = { ...params, bearer: otherBearer };
+      const ownedByAnother = await request(`/tickets/${ticket.id}${suffix}`, options);
+      const doesNotExist = await request(`/tickets/${missingId}${suffix}`, options);
+      for (const response of [ownedByAnother, doesNotExist]) {
+        assert.equal(response.status, 404);
+        assert.equal(response.headers.get('cache-control'), 'no-store');
+      }
+      assert.deepEqual(await ownedByAnother.json(), await doesNotExist.json());
+    }
+    assert.deepEqual(await ticketState(), stateBefore);
+    assert.deepEqual(await snapshot(), before);
+    assert.deepEqual(await priceHistory(), historyBefore);
+    assert.deepEqual(await uploadCounters(), countersBefore);
+    assert.equal((await conn.query('SELECT 1 FROM ticket_items WHERE ticket_id = $1', [ticket.id])).rowCount, 0);
+  });
   const confirm = await request(`/tickets/${ticket.id}/confirmar`, { method: 'POST', body, bearer });
   assert.equal(confirm.status, 200);
   assert.equal(confirm.headers.get('cache-control'), 'no-store');
