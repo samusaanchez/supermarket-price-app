@@ -139,3 +139,11 @@ escaneo fuera de límites o un OCR no disponible sigue requiriendo revisión
 manual. La prueba automática usa un PDF de una página que contiene solamente
 la imagen del recibo ficticio. No hay integración en pantallas ni validación con
 PDFs reales.
+
+**Límite de la capa de texto.** Si se puede extraer texto, `--scan-ocr` no
+compara ese texto con lo que se ve en la página. En una prueba ficticia, la
+capa repetía la leche y omitía el arroz. Un OCR independiente de la página
+visible leyó ambos artículos, pero los dos métodos contaron dos sugerencias.
+Un recuento igual no confirma que coincidan los artículos ni los importes.
+Revisa cada sugerencia contra el PDF visible. Si discrepan o el importe no
+se lee, no lo des por válido ni lo reconstruyas a partir del total.
