@@ -157,6 +157,37 @@ test('basket comparison ranks coverage before price and never substitutes anothe
   assert.equal(response.status, 200);
   assert.deepEqual(totalsForPair(await response.json()), [[2, 1, '0.29'], [1, 1, '0.30']]);
 
+  await t.test('reversing item order preserves full-coverage cent totals and branch order', async () => {
+    const forwardId = randomUUID();
+    const reversedId = randomUUID();
+    await client.query(`INSERT INTO listas_compra (id,usuario_id,nombre)
+      VALUES ($1,$2,'Cesta ficticia'), ($3,$2,'Cesta ficticia inversa')`, [forwardId, owner, reversedId]);
+    await client.query(`INSERT INTO lista_items VALUES
+      ($1,$2,$3,2,'2026-12-01'), ($4,$2,$5,1,'2026-12-02'),
+      ($6,$7,$5,1,'2026-12-01'), ($8,$7,$3,2,'2026-12-02')`,
+      [randomUUID(), forwardId, productA, randomUUID(), productB, randomUUID(), reversedId, randomUUID()]);
+    await client.query('DELETE FROM precios WHERE supermercado_id IN (1, 2, 3)');
+    try {
+      await client.query(`INSERT INTO precios VALUES
+        ($1,1,0.10,'2026-12-13'),($2,1,0.30,'2026-12-13'),
+        ($1,2,0.15,'2026-12-13'),($2,2,0.21,'2026-12-13'),
+        ($1,3,0.20,'2026-12-13'),($2,3,0.10,'2026-12-13')`, [productA, productB]);
+      for (const [id, expectedOrder] of [[forwardId, [productA, productB]], [reversedId, [productB, productA]]]) {
+        const compared = await compare(id);
+        assert.equal(compared.status, 200);
+        const result = await compared.json();
+        const full = result.supermercados.filter((branch) => [1, 2, 3].includes(branch.supermercado_id));
+        assert.deepEqual(full.map((branch) => [branch.supermercado_id, branch.productos_disponibles, branch.total]),
+          [[1, 2, '0.50'], [3, 2, '0.50'], [2, 2, '0.51']]);
+        for (const branch of full) {
+          assert.deepEqual(branch.items.map(({ producto_id }) => producto_id), expectedOrder);
+        }
+      }
+    } finally {
+      await client.query('DELETE FROM precios WHERE supermercado_id = 3');
+    }
+  });
+
   // A fresh comparison after removing A excludes A from both branches, even
   // where its price still exists in the catalogue, and may reorder branches.
   await client.query('DELETE FROM precios WHERE supermercado_id IN (1, 2)');
