@@ -26,6 +26,9 @@ function inputRows(preview, reviewed) {
   if (preview.fuente !== SOURCE_URL || preview.crs_destino !== 'EPSG:4326' || !Array.isArray(preview.sucursales)) {
     throw new Error('Usa el JSON de prepare_madrid_import.py con --include-candidates.');
   }
+  if (preview.filas_sin_fecha_carga !== 0) {
+    throw new Error('El censo debe indicar explícitamente cero filas sin fecha de carga.');
+  }
   if (!Array.isArray(reviewed) || !reviewed.length || reviewed.length > MAX_IMPORT) {
     throw new Error('El archivo de revisión debe tener entre 1 y 100 filas aprobadas.');
   }
