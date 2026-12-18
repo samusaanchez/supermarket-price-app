@@ -84,3 +84,13 @@ test('census diff requires explicit coverage of load dates on both current files
   }
   assert.equal(compare(previous, next).por_estado.sin_cambio, 1);
 });
+
+
+test('census diff does not coerce load-date containers into text', () => {
+  const previous = snapshot('15/12/2026', row('1001'));
+  const latest = snapshot('16/12/2026', row('1001'));
+  for (const dates of [[['16/12/2026']], { 0: '16/12/2026', length: 1 }, '16/12/2026', [null], []]) {
+    assert.throws(() => compare(previous, { ...latest, fechas_carga: dates }), /una sola fecha/);
+  }
+  assert.equal(compare(previous, latest).fecha_nueva, '2026-12-16');
+});
