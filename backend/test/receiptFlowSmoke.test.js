@@ -217,4 +217,67 @@ test('real HTTP cycle: upload a synthetic receipt, review it and publish a branc
     assert.deepEqual(updated.filter((row) => !branchChanged(row)), initial.filter((row) => !branchChanged(row)));
     assert.equal(updated.find(branchChanged).precio, '1.39');
   });
+
+  await t.test('competing confirmations for one receipt can write only one branch', async (race) => {
+    const { rows: [{ usuario_id: owner }] } = await conn.query('SELECT usuario_id FROM tickets WHERE id = $1', [ticket.id]);
+    const { rows: [{ id: pending }] } = await conn.query(`INSERT INTO tickets (usuario_id, foto_url, estado)
+      VALUES ($1, $2, 'pendiente') RETURNING id`, [owner, `/private-tickets/${randomUUID()}.png`]);
+    const { rows: [{ id: newProduct }] } = await conn.query(`INSERT INTO productos (nombre, marca, tamano, presentacion)
+      VALUES ('CAFÉ', 'NUBE', 'Formato sintético', 'BOLSA') RETURNING id`);
+    const { rows: [{ tickets_subidos: countBefore }] } = await conn.query('SELECT tickets_subidos FROM usuarios WHERE id = $1', [owner]);
+    const proposals = [[branchId, 1.35], [otherBranchId, 1.52]];
+    const originalConnect = pool.connect.bind(pool);
+    let markBoth;
+    const bothSubmitted = new Promise((resolve) => { markBoth = resolve; });
+    let submitted = 0;
+    const capture = race.mock.method(pool, 'connect', async () => {
+      const real = await originalConnect();
+      return {
+        query(...args) {
+          const result = real.query(...args);
+          if (typeof args[0] === 'string' && args[0].includes('FOR UPDATE') && args[1]?.[0] === pending) {
+            if (++submitted === proposals.length) markBoth();
+          }
+          return result;
+        },
+        release: real.release.bind(real),
+      };
+    });
+    await conn.query('BEGIN');
+    let inFlight;
+    let pauseTimer;
+    let settled;
+    try {
+      await conn.query('SELECT id FROM tickets WHERE id = $1 FOR UPDATE', [pending]);
+      inFlight = Promise.allSettled(proposals.map(([supermercado_id, precio]) => request(`/tickets/${pending}/confirmar`, {
+        method: 'POST', bearer, body: { supermercado_id, items: [{ producto_id: newProduct, precio }] },
+      })));
+      await Promise.race([bothSubmitted, new Promise((_, reject) => {
+        pauseTimer = setTimeout(() => reject(new Error('No llegaron ambas confirmaciones al bloqueo de prueba')), 5000);
+      })]);
+    } finally {
+      clearTimeout(pauseTimer);
+      await conn.query('ROLLBACK');
+      if (inFlight) settled = await inFlight;
+      capture.mock.restore();
+    }
+    const responses = settled.map((response) => {
+      assert.equal(response.status, 'fulfilled');
+      return response.value;
+    });
+    assert.equal(submitted, 2);
+    assert.deepEqual(responses.map(({ status }) => status).sort(), [200, 409]);
+    assert.equal((await responses.find(({ status }) => status === 409).json()).error.code, 'TICKET_YA_CONFIRMADO');
+    assert.equal((await responses.find(({ status }) => status === 200).json()).precios_actualizados, 1);
+    const [winner, amount] = proposals[responses.findIndex(({ status }) => status === 200)];
+    const expected = [{ supermercado_id: winner, precio: amount.toFixed(2) }];
+    assert.deepEqual((await conn.query('SELECT supermercado_id, precio FROM precios WHERE producto_id = $1', [newProduct])).rows, expected);
+    assert.deepEqual((await conn.query('SELECT supermercado_id, precio FROM precios_historico WHERE producto_id = $1', [newProduct])).rows, expected);
+    assert.deepEqual((await conn.query('SELECT supermercado_id, estado FROM tickets WHERE id = $1', [pending])).rows,
+      [{ supermercado_id: winner, estado: 'completado' }]);
+    assert.deepEqual((await conn.query('SELECT precio_confirmado FROM ticket_items WHERE ticket_id = $1', [pending])).rows,
+      [{ precio_confirmado: amount.toFixed(2) }]);
+    const { rows: [{ tickets_subidos: countAfter }] } = await conn.query('SELECT tickets_subidos FROM usuarios WHERE id = $1', [owner]);
+    assert.equal(Number(countAfter), Number(countBefore) + 1);
+  });
 });
