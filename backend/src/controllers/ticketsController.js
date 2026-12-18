@@ -387,4 +387,4 @@ async function confirmar(req, res) {
   }
 }
 
-module.exports = { create, list, getById, ocr, emparejar, confirmar };
+module.exports = { create, list, getById, ocr, emparejar, confirmar, receiptLogCode };
