@@ -124,6 +124,25 @@ umbral mínimo para fotos reales y no cambia la compresión, el OCR ni el guarda
 en la app. El modo usa solo las dos imágenes incluidas, no acepta rutas de
 usuario y borra los derivados temporales.
 
+### Orientación EXIF (dos recibos ficticios)
+
+```bash
+node scripts/benchmarkReceiptOcr.js --orientacion
+```
+
+Compara los PNG originales con un JPEG cuyos píxeles están de lado, el mismo
+JPEG con una etiqueta EXIF de orientación 6 y un PNG que Sharp ha reorientado
+usando esa etiqueta. Añadir la etiqueta no vuelve a comprimir el JPEG.
+En la ejecución local del 19/12/2026, el OCR recuperó los dos importes de cada
+original y de cada PNG reorientado. Ninguna de las copias guardadas de lado
+produjo líneas de producto, con o sin etiqueta. El resultado se limita a estas
+imágenes y al motor probado. No prueba la cámara, Safari, HEIC ni el OCR en
+producción. No cambia la subida ni las imágenes guardadas en la app.
+
+El modo usa solo los dos ejemplos incluidos, no acepta rutas y elimina los
+archivos temporales. Usa Sharp y el modelo local de español; no requiere
+ImageMagick para estas variantes.
+
 ## Precios de referencia en el OCR
 
 El OCR no propone como precio de compra un importe marcado solo como precio
