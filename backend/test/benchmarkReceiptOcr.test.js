@@ -1,5 +1,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
+const { spawnSync } = require('node:child_process');
+const path = require('node:path');
 const { score, scoreReferences } = require('../scripts/benchmarkReceiptOcr');
 
 test('OCR benchmark separates wrong amounts from missing or extra products', () => {
@@ -25,4 +27,17 @@ test('the rates benchmark counts known reference suggestions, not real final pri
   assert.deepEqual(scoreReferences([{ texto: 'NARANJA 1,99 EUR/KG', precio: 1.99 }]), {
     exactas: 0, importes_incorrectos: 1, omitidas: 1, extras: 0, precios_referencia_propuestos: 1,
   });
+});
+
+
+test('the benchmark CLI never accepts an arbitrary receipt path', () => {
+  const script = path.join(__dirname, '../scripts/benchmarkReceiptOcr.js');
+  const fakePath = '/synthetic/receipt-must-not-be-opened.jpg';
+  for (const args of [[fakePath], ['--reducidas', fakePath], ['--reducidas', '--referencias']]) {
+    const result = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', timeout: 2000 });
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, /No pases rutas/);
+    assert.doesNotMatch(result.stderr, /receipt-must-not-be-opened/);
+  }
 });
