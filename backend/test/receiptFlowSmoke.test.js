@@ -7,7 +7,7 @@ const path = require('node:path');
 const { promisify } = require('node:util');
 const { execFile } = require('node:child_process');
 const { test } = require('node:test');
-const { Client } = require('pg');
+const { Client, Pool } = require('pg');
 
 const DB = process.env.RECEIPT_FLOW_SMOKE_DB;
 
@@ -473,6 +473,70 @@ test('real HTTP cycle: confirm a synthetic receipt and refresh the exact branch 
     assert.deepEqual((await conn.query('SELECT estado, supermercado_id FROM tickets WHERE id = $1', [pending])).rows,
       [{ estado: 'pendiente', supermercado_id: null }]);
     assert.equal((await conn.query('SELECT 1 FROM ticket_items WHERE ticket_id = $1', [pending])).rowCount, 0);
+  });
+
+  await t.test('a failed receipt rollback discards the connection before retry', async (failure) => {
+    const { rows: [{ usuario_id: owner }] } = await conn.query('SELECT usuario_id FROM tickets WHERE id = $1', [ticket.id]);
+    const { rows: [{ id: pending }] } = await conn.query(`INSERT INTO tickets (usuario_id, foto_url, estado)
+      VALUES ($1, $2, 'pendiente') RETURNING id`, [owner, `/private-tickets/${randomUUID()}.png`]);
+    const { rows: [{ id: spare }] } = await conn.query(`INSERT INTO productos (nombre, marca, tamano, presentacion)
+      VALUES ('PASTA', 'PRUEBA', 'Formato sintético', 'BOLSA') RETURNING id`);
+    const testPool = new Pool({ connectionString: url.href, max: 1 });
+    failure.after(() => testPool.end());
+    const pids = [];
+    const releases = [];
+    let rollbackFailures = 0;
+    const replacement = failure.mock.method(pool, 'connect', async () => {
+      const client = await testPool.connect();
+      const first = pids.length === 0;
+      pids.push(client.processID);
+      return {
+        query(sql, ...args) {
+          if (first && typeof sql === 'string' && sql.includes('INSERT INTO precios_historico')) {
+            return client.query('SELECT 1 / 0');
+          }
+          if (first && sql === 'ROLLBACK') {
+            rollbackFailures++;
+            return Promise.reject(new Error('synthetic rollback error'));
+          }
+          return client.query(sql, ...args);
+        },
+        release(discard) {
+          releases.push(Boolean(discard));
+          client.release(discard);
+        },
+      };
+    });
+    const log = failure.mock.method(console, 'error', () => {});
+    const attempt = () => request(`/tickets/${pending}/confirmar`, { method: 'POST', bearer, body: {
+      supermercado_id: branchId, items: [{ producto_id: spare, precio: 1.26 }],
+    } });
+    const state = async () => (await conn.query('SELECT estado, supermercado_id FROM tickets WHERE id = $1', [pending])).rows;
+    const prices = async () => (await conn.query('SELECT supermercado_id, precio FROM precios WHERE producto_id = $1', [spare])).rows;
+    try {
+      const broken = await attempt();
+      assert.equal(broken.status, 500);
+      assert.equal(broken.headers.get('cache-control'), 'no-store');
+      assert.deepEqual(await broken.json(), { error: { code: 'ERROR_INTERNO', message: 'Algo falló' } });
+      assert.equal(rollbackFailures, 1);
+      assert.deepEqual(releases, [true]);
+      assert.equal(testPool.totalCount, 0);
+      assert.deepEqual(await state(), [{ estado: 'pendiente', supermercado_id: null }]);
+      assert.deepEqual(await prices(), []);
+      assert.deepEqual(log.mock.calls.map(({ arguments: args }) => args), [['Error confirmando ticket:', '22012']]);
+
+      const retried = await attempt();
+      assert.equal(retried.status, 200);
+      assert.equal((await retried.json()).precios_actualizados, 1);
+      assert.deepEqual(await state(), [{ estado: 'completado', supermercado_id: branchId }]);
+      assert.deepEqual(await prices(), [{ supermercado_id: branchId, precio: '1.26' }]);
+      assert.deepEqual(releases, [true, false]);
+      assert.equal(pids.length, 2);
+      assert.notEqual(pids[0], pids[1]);
+    } finally {
+      replacement.mock.restore();
+      log.mock.restore();
+    }
   });
 
   await t.test('a failure in the second history insert rolls back the entire confirmation', async () => {
