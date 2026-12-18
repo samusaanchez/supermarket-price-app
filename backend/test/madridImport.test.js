@@ -1,5 +1,12 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
+const { execFile } = require('node:child_process');
+const { once } = require('node:events');
+const { mkdtempSync, writeFileSync, rmSync } = require('node:fs');
+const { createServer } = require('node:net');
+const { tmpdir } = require('node:os');
+const path = require('node:path');
+const { promisify } = require('node:util');
 const { Client } = require('pg');
 const { importStores, inputRows } = require('../scripts/importMadridStores');
 
@@ -123,4 +130,49 @@ test('Madrid pilot is read-only by default, idempotent, and preserves existing s
     { nombre: 'Lidl · Calle Ficticia 9001', activo: false },
   ]);
   assert.equal((await client.query('SELECT count(*)::int AS n FROM supermercado_fuentes')).rows[0].n, 1);
+});
+
+test('Madrid CLI refuses unreadable candidate or review files before connecting', async (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'madrid-preflight-encoding-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const candidates = path.join(dir, 'candidatos.json');
+  const reviews = path.join(dir, 'revisados.json');
+  const candidateBytes = Buffer.from(JSON.stringify(input({ ...candidate('9111', 40.415, -3.7), direccion: 'Calle Ficción 18' })));
+  const reviewBytes = Buffer.from(JSON.stringify([{ ...proof('9111'), nota: 'Ficción' }]));
+  function damaged(bytes) {
+    const copy = Buffer.from(bytes);
+    const at = copy.indexOf(Buffer.from('ó'));
+    assert.ok(at >= 0);
+    copy[at + 1] = 0x28;
+    return copy;
+  }
+  let connections = 0;
+  const server = createServer((socket) => { connections++; socket.destroy(); });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const run = (apply = false) => promisify(execFile)(process.execPath,
+    [path.join(__dirname, '../scripts/importMadridStores.js'), candidates, reviews, ...(apply ? ['--apply'] : [])],
+    { env: { ...process.env, MADRID_IMPORT_DB: `postgresql://test@127.0.0.1:${server.address().port}/madrid_synthetic` }, timeout: 5000 });
+  const bom = Buffer.from([0xef, 0xbb, 0xbf]);
+  const cases = [[damaged(candidateBytes), reviewBytes], [candidateBytes, damaged(reviewBytes)],
+    [Buffer.concat([bom, candidateBytes]), reviewBytes], [candidateBytes, Buffer.concat([bom, reviewBytes])]];
+  for (const [candidateInput, reviewInput] of cases) {
+    writeFileSync(candidates, candidateInput);
+    writeFileSync(reviews, reviewInput);
+    for (const apply of [false, true]) {
+      await assert.rejects(run(apply), (err) => {
+        assert.equal(err.code, 1);
+        assert.equal(err.stdout, '');
+        assert.equal(connections, 0, 'El programa no debe intentar conectarse a PostgreSQL');
+        assert.match(err.stderr, /Archivo JSON local no válido/);
+        assert.doesNotMatch(err.stderr, /Ficción|candidatos\.json|revisados\.json/);
+        return true;
+      });
+    }
+  }
+  writeFileSync(candidates, candidateBytes);
+  writeFileSync(reviews, reviewBytes);
+  await assert.rejects(run()); // The local canary is not a PostgreSQL server.
+  assert.equal(connections, 1, 'El control válido sí debe llegar al paso de conexión');
 });
