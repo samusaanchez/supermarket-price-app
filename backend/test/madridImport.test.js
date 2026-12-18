@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { Client } = require('pg');
-const { importStores } = require('../scripts/importMadridStores');
+const { importStores, inputRows } = require('../scripts/importMadridStores');
 
 const SOURCE = 'https://datos.madrid.es/dataset/200085-0-censo-locales/resource/200085-5-censo-locales';
 const proof = (id_local) => ({ id_local, aprobado: true, evidencia_url: 'https://www.lidl.es/s/es-ES/tiendas/madrid/' });
@@ -36,6 +36,19 @@ test('census preflight distinguishes a leap day, an impossible day and conflicti
   const report = await importStores(reads, { ...source, fechas_carga: ['29/02/2024'] }, reviews);
   assert.equal(began, true);
   assert.equal(report.decisions[0].estado, 'se_insertaria_inactivo');
+});
+
+test('Madrid import preflight refuses old and ambiguous ETRS89 load dates before SQL', async () => {
+  const source = input(candidate('9103', 40.415, -3.7));
+  const reviewed = [proof('9103')];
+  const noSql = { query: () => { throw new Error('SQL should not run'); } };
+  for (const date of ['14/09/2017', '15/09/2017']) {
+    const ambiguous = { ...source, fechas_carga: [date] };
+    assert.throws(() => inputRows(ambiguous, reviewed), /posterior al 15\/09\/2017/);
+    await assert.rejects(importStores(noSql, ambiguous, reviewed, { apply: true }), /posterior al 15\/09\/2017/);
+  }
+  assert.equal(inputRows({ ...source, fechas_carga: ['16/09/2017'] }, reviewed)[0].observado_el, '2017-09-16');
+  assert.equal(inputRows(source, reviewed)[0].observado_el, '2026-12-16');
 });
 
 test('Madrid pilot is read-only by default, idempotent, and preserves existing stores', {
