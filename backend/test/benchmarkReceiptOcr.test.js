@@ -33,7 +33,7 @@ test('the rates benchmark counts known reference suggestions, not real final pri
 test('the benchmark CLI never accepts an arbitrary receipt path', () => {
   const script = path.join(__dirname, '../scripts/benchmarkReceiptOcr.js');
   const fakePath = '/synthetic/receipt-must-not-be-opened.jpg';
-  for (const args of [[fakePath], ['--reducidas', fakePath], ['--reducidas', '--referencias']]) {
+  for (const args of [[fakePath], ['--reducidas', fakePath], ['--reducidas', '--referencias'], ['--orientacion', fakePath], ['--orientacion', '--referencias']]) {
     const result = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', timeout: 2000 });
     assert.equal(result.status, 1);
     assert.equal(result.stdout, '');
