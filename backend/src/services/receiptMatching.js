@@ -18,19 +18,30 @@ async function matchRows(pool, lineas) {
   const keys = [...new Set(lineas.map(({ texto }) => texto).filter((texto) => texto.length >= 2))];
   const matches = new Map();
   if (keys.length) {
-    // Search each distinct line once. Keep row order and at most three candidates.
+    // PostgreSQL decides which inputs share a search key using the same
+    // normalization as the ranking. Keep each original text and price.
     const { rows } = await pool.query(`
-      SELECT input.texto, result.*
-      FROM unnest($1::text[]) AS input(texto)
-      CROSS JOIN LATERAL (
-        SELECT p.id, p.nombre, p.marca, p.tamano, p.presentacion, p.variante,
-               similarity(unaccent(lower(p.nombre || ' ' || p.marca)), unaccent(lower(input.texto))) AS similitud
-        FROM productos p
-        WHERE unaccent(lower(p.nombre || ' ' || p.marca)) % unaccent(lower(input.texto))
-        ORDER BY similitud DESC, p.id ASC
-        LIMIT 3
-      ) result
-      ORDER BY input.texto, result.similitud DESC, result.id ASC`, [keys]);
+      WITH inputs AS MATERIALIZED (
+        SELECT texto, unaccent(lower(texto)) AS search_key
+        FROM unnest($1::text[]) AS entries(texto)
+      ), distinct_keys AS (
+        SELECT DISTINCT search_key FROM inputs
+      ), candidates AS MATERIALIZED (
+        SELECT distinct_keys.search_key, result.*
+        FROM distinct_keys
+        CROSS JOIN LATERAL (
+          SELECT p.id, p.nombre, p.marca, p.tamano, p.presentacion, p.variante,
+                 similarity(unaccent(lower(p.nombre || ' ' || p.marca)), distinct_keys.search_key) AS similitud
+          FROM productos p
+          WHERE unaccent(lower(p.nombre || ' ' || p.marca)) % distinct_keys.search_key
+          ORDER BY similitud DESC, p.id ASC
+          LIMIT 3
+        ) result
+      )
+      SELECT inputs.texto, candidates.id, candidates.nombre, candidates.marca, candidates.tamano,
+             candidates.presentacion, candidates.variante, candidates.similitud
+      FROM inputs JOIN candidates USING (search_key)
+      ORDER BY inputs.texto, candidates.similitud DESC, candidates.id ASC`, [keys]);
     for (const { texto, ...candidate } of rows) {
       const list = matches.get(texto);
       if (list) list.push(candidate);
