@@ -21,6 +21,20 @@ test('confirmation requires a priced product and accepts a real ISO purchase dat
   assert.throws(() => confirmationInput({ ...body, items: [{ ...item, es_peso_variable: 1 }] }), { code: 'LINEA_INVALIDA' });
 });
 
+test('decimal strings keep their precision until receipt input is validated', () => {
+  const body = { supermercado_id: 1, items: [item] };
+  for (const value of ['1.240000000000000001', '1.239999999999999999', '0.0099999999999999999']) {
+    assert.throws(() => confirmationInput({ ...body, items: [{ ...item, precio: value }] }), { code: 'PRECIO_INVALIDO' });
+  }
+  assert.throws(() => confirmationInput({ ...body, total_ticket: '1.240000000000000001' }), { code: 'TOTAL_INVALIDO' });
+  assert.throws(() => confirmationInput({ ...body, items: [{ ...item, peso: '0.540000000000000001' }] }), { code: 'LINEA_INVALIDA' });
+  const exact = confirmationInput({ ...body, total_ticket: '0.0000',
+    items: [{ ...item, precio: ' 1.240000 ', peso: '0.54000' }] });
+  assert.equal(exact.items[0].precio, 1.24);
+  assert.equal(exact.items[0].peso, 0.54);
+  assert.equal(exact.total_ticket, 0);
+});
+
 test('only a confirmed active branch receives a price and history entry', {
   skip: !DB && 'Configura RECEIPT_PHOTO_TEST_DB con un PostgreSQL de pruebas',
 }, async (t) => {
@@ -60,6 +74,9 @@ test('only a confirmed active branch receives a price and history entry', {
   const [noItems, invalid] = await confirm({ ...base, items: [{ producto_id: null }] });
   assert.equal(noItems, 400);
   assert.equal(invalid.error.code, 'ITEMS_REQUERIDOS');
+  const [extraPrecision, precisionError] = await confirm({ ...base, items: [{ ...item, precio: '1.240000000000000001' }] });
+  assert.equal(extraPrecision, 400);
+  assert.equal(precisionError.error.code, 'PRECIO_INVALIDO');
   assert.equal(connect.mock.callCount(), 0);
   assert.equal((await confirm(base, randomUUID()))[0], 404);
   assert.equal((await confirm({ ...base, supermercado_id: 2 }))[0], 400);
