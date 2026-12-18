@@ -12,21 +12,29 @@ test('basket comparison ranks coverage before price and never substitutes anothe
   const pool = require('../src/db/pool');
   const app = require('../src/index');
   const { signAccessToken } = require('../src/services/token');
+  const schema = `test_basket_${randomUUID().replaceAll('-', '')}`;
   const client = new Client({ connectionString: DB });
+  const reader = new Client({ connectionString: DB });
   await client.connect();
-  t.after(() => client.end());
+  t.after(async () => {
+    await reader.end();
+    await client.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+    await client.end();
+  });
+  await client.query(`CREATE SCHEMA ${schema}; SET search_path TO ${schema}, pg_catalog;`);
+  await reader.connect();
+  await reader.query(`SET search_path TO ${schema}, pg_catalog;`);
   await client.query(`
-    CREATE TEMP TABLE listas_compra (id uuid, usuario_id uuid, nombre text, updated_at timestamptz);
-    CREATE TEMP TABLE lista_items (id uuid, lista_id uuid, producto_id uuid, cantidad int, created_at timestamptz);
-    CREATE TEMP TABLE productos (id uuid, nombre text, marca text, tamano text, presentacion text, variante text, cantidad_valor numeric, cantidad_unidad text);
-    CREATE TEMP TABLE supermercados (id int, nombre text, cadena text, activo boolean);
-    CREATE TEMP TABLE precios (producto_id uuid, supermercado_id int, precio numeric(10,2), fecha_actualizacion timestamptz);
-    SET search_path TO pg_temp, pg_catalog;
+    CREATE TABLE listas_compra (id uuid, usuario_id uuid, nombre text, updated_at timestamptz);
+    CREATE TABLE lista_items (id uuid, lista_id uuid, producto_id uuid, cantidad int, created_at timestamptz);
+    CREATE TABLE productos (id uuid, nombre text, marca text, tamano text, presentacion text, variante text, cantidad_valor numeric, cantidad_unidad text);
+    CREATE TABLE supermercados (id int, nombre text, cadena text, activo boolean);
+    CREATE TABLE precios (producto_id uuid, supermercado_id int, precio numeric(10,2), fecha_actualizacion timestamptz);
     INSERT INTO supermercados VALUES (1, 'Este ficticio', 'Cadena ficticia', true),
       (2, 'Oeste ficticio', 'Cadena ficticia', true), (3, 'Sin precios', 'Cadena ficticia', true),
       (4, 'Aún inactivo', 'Cadena ficticia', false);`);
   t.mock.method(pool, 'query', (...args) => client.query(...args));
-  t.mock.method(pool, 'connect', async () => ({ query: (...args) => client.query(...args), release() {} }));
+  t.mock.method(pool, 'connect', async () => ({ query: (...args) => reader.query(...args), release() {} }));
   const owner = randomUUID();
   const otherOwner = randomUUID();
   const listId = randomUUID();
@@ -193,6 +201,47 @@ test('basket comparison ranks coverage before price and never substitutes anothe
   const siblingAfter = await compare(otherListId, otherOwner);
   assert.equal(siblingAfter.status, 200);
   assert.deepEqual(await siblingAfter.json(), siblingBeforeBody);
+
+  await t.test('in-flight and fresh comparisons each use a coherent database snapshot', async (race) => {
+    const branchResult = (value) => value.supermercados.find((branch) => branch.supermercado_id === 1);
+    assert.equal(branchResult(siblingBeforeBody).items[0].precio, '1.00');
+    let signalSelected;
+    const selected = new Promise((resolve) => { signalSelected = resolve; });
+    let resume;
+    const barrier = new Promise((resolve) => { resume = resolve; });
+    const execute = reader.query.bind(reader);
+    const spy = race.mock.method(reader, 'query', async (...args) => {
+      const result = await execute(...args);
+      if (typeof args[0] === 'string' && /FROM supermercados\s+WHERE activo = TRUE/.test(args[0])) {
+        signalSelected();
+        await barrier;
+      }
+      return result;
+    });
+    const inFlight = compare(otherListId, otherOwner);
+    let timer;
+    let inSnapshot;
+    try {
+      await Promise.race([selected, inFlight.then(() => { throw new Error('Comparison did not pause'); }),
+        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Expected branch query')), 4000); })]);
+      // Both data changes are committed as one update, not a state we can observe half-applied.
+      await client.query(`BEGIN;
+        UPDATE supermercados SET activo = FALSE WHERE id = 1;
+        UPDATE precios SET precio = 9.99 WHERE supermercado_id = 1;
+        COMMIT;`);
+    } finally {
+      clearTimeout(timer);
+      resume();
+      inSnapshot = await inFlight;
+      spy.mock.restore();
+    }
+    assert.equal(inSnapshot.status, 200);
+    assert.equal(inSnapshot.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(branchResult(await inSnapshot.json()), branchResult(siblingBeforeBody));
+    const fresh = await compare(otherListId, otherOwner);
+    assert.equal(fresh.status, 200);
+    assert.equal(branchResult(await fresh.json()), undefined);
+  });
 
 
 
