@@ -17,6 +17,28 @@ test('OCR: propone importes de producto y descarta líneas de pago, IVA y descue
   ]);
 });
 
+test('OCR excludes labeled discount sign variants without changing adjacent product amounts', () => {
+  const discountRows = [
+    'DTO. SOCIO −0,30', 'DTO. SOCIO -0,30', 'DTO. SOCIO \u2014 0,30',
+    'DTO. SOCIO 0,30 -', 'DTO. SOCIO 0,30−', 'DTO. SOCIO 0,30',
+    'CUPÓN CLIENTE €0,30', 'DESCUENTO SOCIO -€0,30', 'PROMOCIÓN SOCIO 0,30',
+  ];
+  for (const discount of discountRows) {
+    const text = ['YOGUR NATURAL 1,80', discount, 'TÉ NEGRO-LIMÓN 3,20',
+      'AVENA PACK AHORRO 2,40', 'TOTAL 7,10'].join('\n');
+    assert.deepEqual(analizarLineas(text), {
+      lineas: [
+        { texto: 'YOGUR NATURAL', precio: 1.80 },
+        { texto: 'TÉ NEGRO-LIMÓN', precio: 3.20 },
+        { texto: 'AVENA PACK AHORRO', precio: 2.40 },
+      ],
+      revision: { dudas: [], omitidas: [
+        { linea: 2, motivo: 'descuento' }, { linea: 5, motivo: 'pago_impuesto_o_cabecera' },
+      ] },
+    }, discount);
+  }
+});
+
 test('OCR: las coincidencias parciales no asignan cadena, calle o fecha', () => {
   assert.deepEqual(parsearCabecera('ALIMENTACIÓN MEDIANA\nAVENA Y FRUTOS SECOS\n31/02/2026'), {
     cadena: null, direccion: null, fecha: null,
