@@ -44,3 +44,23 @@ test('OCR quota is per user and expires without reserving work for users over qu
   await tryRun(() => store('user-b', 2000));
   await tryRun(() => store('user-a', 6000));
 });
+
+test('OCR windows use elapsed time even when the server calendar clock jumps', (t) => {
+  let wallTime = 100000;
+  let elapsed = 1000;
+  t.mock.method(Date, 'now', () => wallTime);
+  const productionClock = createOcrBudget({ limit: 1 });
+  productionClock('synthetic-a');
+  const reserve = createOcrBudget({ limit: 1, windowMs: 5000, clock: () => elapsed });
+  reserve('synthetic-a');
+  wallTime += 3_600_000;
+  assert.throws(() => productionClock('synthetic-a'), { code: 'OCR_LIMITE_USUARIO' });
+  elapsed = 2000;
+  assert.throws(() => reserve('synthetic-a'), { code: 'OCR_LIMITE_USUARIO', retryAfter: 4 });
+  wallTime -= 7_200_000;
+  elapsed = 5999;
+  assert.throws(() => reserve('synthetic-a'), { code: 'OCR_LIMITE_USUARIO', retryAfter: 1 });
+  elapsed = 6000;
+  assert.doesNotThrow(() => reserve('synthetic-a'));
+  assert.doesNotThrow(() => reserve('synthetic-b'));
+});
