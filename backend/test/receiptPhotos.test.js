@@ -36,7 +36,11 @@ test('las fotos de tickets son privadas y las de catálogo siguen visibles', {
     SET search_path TO pg_temp, pg_catalog;
   `);
   let lastUpload;
+  let detailFailure;
   t.mock.method(pool, 'query', (sql, params) => {
+    if (detailFailure && typeof sql === 'string' && sql.includes('t.error_mensaje')) {
+      return Promise.reject(detailFailure);
+    }
     if (typeof sql === 'string' && sql.includes('INSERT INTO tickets')) {
       lastUpload = path.join(PRIVATE_DIR, path.basename(params[1]));
     }
@@ -78,6 +82,28 @@ test('las fotos de tickets son privadas y las de catálogo siguen visibles', {
   response = await fetch(root + `/uploads/${publicName}`);
   assert.equal(response.status, 200);
   assert.deepEqual(Buffer.from(await response.arrayBuffer()), PNG);
+
+  await t.test('ticket detail failures omit raw diagnostic data from responses and logs', async (failure) => {
+    const log = failure.mock.method(console, 'error', () => {});
+    try {
+      for (const code of ['22012', 'M4N8Z', 'not a technical code: fictitious private value']) {
+        detailFailure = Object.assign(new Error('Fictitious receipt and provider text'), {
+          code, detail: 'Fictitious path and OCR output',
+        });
+        const result = await fetch(root + `/api/v1/tickets/${ticket}`, { headers: auth(OWNER) });
+        assert.equal(result.status, 500);
+        assert.equal(result.headers.get('cache-control'), 'no-store');
+        assert.deepEqual(await result.json(), { error: { code: 'ERROR_INTERNO', message: 'Algo falló' } });
+      }
+      assert.deepEqual(log.mock.calls.map(({ arguments: args }) => args), [
+        ['Error obteniendo ticket:', '22012'],
+        ['Error obteniendo ticket:', 'ERROR_INTERNO'],
+        ['Error obteniendo ticket:', 'ERROR_INTERNO'],
+      ]);
+    } finally {
+      detailFailure = undefined;
+    }
+  });
 
   const beforeReject = (await readdir(PRIVATE_DIR)).sort();
   const invalidPhoto = new FormData();
