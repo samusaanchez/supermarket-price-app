@@ -117,19 +117,34 @@ test('real HTTP cycle: upload a synthetic receipt, review it and publish a branc
   try {
     const unavailable = await request(`/tickets/${ticket.id}/ocr`, { method: 'POST', bearer });
     assert.equal(unavailable.status, 503);
-    assert.equal((await unavailable.json()).error.code, 'OCR_IDIOMA_NO_DISPONIBLE');
+    assert.equal(unavailable.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await unavailable.json(), { error: {
+      code: 'OCR_IDIOMA_NO_DISPONIBLE',
+      message: 'El lector de tickets no está disponible. Puedes añadir las líneas a mano.',
+    } });
   } finally {
     if (configuredModel == null) delete process.env.OCR_LANG_DIR;
     else process.env.OCR_LANG_DIR = configuredModel;
   }
   const ocr = await request(`/tickets/${ticket.id}/ocr`, { method: 'POST', bearer });
   assert.equal(ocr.status, 200);
-  const { lineas, cabecera } = await ocr.json();
+  assert.equal(ocr.headers.get('cache-control'), 'no-store');
+  const ocrPayload = await ocr.json();
+  assert.deepEqual(Object.keys(ocrPayload).sort(), ['cabecera', 'lineas', 'revision']);
+  const { lineas, cabecera, revision } = ocrPayload;
+  assert.deepEqual(Object.keys(revision).sort(), ['dudas', 'omitidas']);
+  assert.deepEqual(revision.dudas, []);
+  assert.ok(revision.omitidas.some(({ motivo }) => motivo === 'pago_impuesto_o_cabecera'));
+  for (const entry of revision.omitidas) {
+    assert.deepEqual(Object.keys(entry).sort(), ['linea', 'motivo']);
+    assert.ok(Number.isSafeInteger(entry.linea) && entry.linea > 0);
+    assert.ok(['pago_impuesto_o_cabecera', 'importe_final_no_claro'].includes(entry.motivo));
+  }
   assert.deepEqual(cabecera, { cadena: 'Lidl', direccion: 'CALLE CIRCUITO FICTICIO 28', fecha: '2026-08-12' });
   const possibleBranches = branch.rows.filter(({ cadena, direccion }) =>
     cadena === cabecera.cadena && direccion === cabecera.direccion);
   assert.deepEqual(possibleBranches.map(({ id }) => id), [branchId]);
-  assert.deepEqual(lineas.map(({ texto, precio }) => [texto, precio]), [['LECHE ENTERA', 1.29], ['ARROZ REDONDO', 2.15]]);
+  assert.deepEqual(lineas, [{ texto: 'LECHE ENTERA', precio: 1.29 }, { texto: 'ARROZ REDONDO', precio: 2.15 }]);
   assert.deepEqual(await snapshot(), before);
   const matches = await request('/tickets/emparejar', { method: 'POST', body: { lineas }, bearer });
   assert.equal(matches.status, 200);
