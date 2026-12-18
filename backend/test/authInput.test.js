@@ -11,9 +11,10 @@ async function startTestApp(t) {
   await once(server, 'listening');
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const root = `http://127.0.0.1:${server.address().port}/api/v1/auth`;
-  return (path, body) => fetch(root + path, {
-    method: 'POST',
-    ...(body !== undefined && { headers: { 'Content-Type': 'application/json' }, body }),
+  return (path, body, { method = 'POST', headers = {} } = {}) => fetch(root + path, {
+    method,
+    headers: { ...headers, ...(body !== undefined && { 'Content-Type': 'application/json' }) },
+    body,
   });
 }
 
@@ -55,6 +56,37 @@ test('auth does not cache tokens and returns the same message for failed login',
   assert.equal(ok.status, 200);
   assert.equal(ok.headers.get('cache-control'), 'no-store');
   assert.ok((await ok.json()).accessToken);
+});
+
+test('auth keeps private database detail out of logs and the login warning remains nonblocking', async (t) => {
+  const request = await startTestApp(t);
+  const { hash } = require('../src/services/password');
+  const user = '7cf17698-fea6-4ba1-9f5c-9b8b5fbacf77';
+  const credentials = { email: 'auth-log@example.invalid', password: 'synthetic-only-pass' };
+  const password_hash = await hash(credentials.password);
+  t.mock.method(pool, 'query', async (sql, values) => {
+    if (sql.startsWith('UPDATE usuarios SET last_login')) {
+      throw Object.assign(new Error('Fictitious private last-login detail'), { code: '08006', detail: credentials.email });
+    }
+    if (sql.includes('password_hash') && values[0] === credentials.email) {
+      return { rows: [{ id: user, email: credentials.email, password_hash }] };
+    }
+    assert.equal(values[0], user);
+    throw Object.assign(new Error('Fictitious private account detail'), { code: 'Fictitious nonstandard value' });
+  });
+  const log = t.mock.method(console, 'error', () => {});
+  const login = await request('/login', JSON.stringify(credentials));
+  assert.equal(login.status, 200);
+  assert.equal(login.headers.get('cache-control'), 'no-store');
+  const signed = await login.json();
+  assert.equal(signed.user.id, user);
+  const profile = await request('/me', undefined, { method: 'GET', headers: { Authorization: `Bearer ${signed.accessToken}` } });
+  assert.equal(profile.status, 500);
+  assert.equal(profile.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await profile.json(), { error: { code: 'ERROR_INTERNO', message: 'Algo falló' } });
+  assert.deepEqual(log.mock.calls.map(({ arguments: args }) => args), [
+    ['No se pudo actualizar last_login:', '08006'], ['Error en getMe:', 'ERROR_INTERNO'],
+  ]);
 });
 
 test('attempt counters recover after expiry and cap memory per process', () => {
