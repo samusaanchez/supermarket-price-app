@@ -117,6 +117,33 @@ test('las fotos de tickets son privadas y las de catálogo siguen visibles', {
   assert.equal((await fetch(root + created.foto_url, { headers: auth(OTHER) })).status, 404);
   assert.equal((await fetch(root + `/uploads/${filename}`)).status, 404);
 
+  await t.test('the same uploaded filename does not mix private photos across accounts', async (subtest) => {
+    const replacementBytes = await readFile(path.join(__dirname, 'ticket-synthetic.png'));
+    assert.notDeepEqual(replacementBytes, PNG);
+    const secondBody = new FormData();
+    secondBody.set('foto', new Blob([replacementBytes], { type: 'image/png' }), 'sintetico.png');
+    const createSecond = await fetch(root + '/api/v1/tickets', { method: 'POST', headers: auth(OTHER), body: secondBody });
+    assert.equal(createSecond.status, 201);
+    assert.equal(createSecond.headers.get('cache-control'), 'no-store');
+    const { ticket: second } = await createSecond.json();
+    const { rows: [secondStored] } = await client.query('SELECT usuario_id, foto_url FROM tickets WHERE id = $1', [second.id]);
+    assert.equal(secondStored.usuario_id, OTHER);
+    assert.match(secondStored.foto_url, /^\/private-tickets\/[0-9a-f-]+\.png$/);
+    assert.notEqual(secondStored.foto_url, stored.foto_url);
+    subtest.after(() => unlink(path.join(PRIVATE_DIR, path.basename(secondStored.foto_url))));
+    assert.notEqual(second.id, created.id);
+    assert.equal(second.foto_url, `/api/v1/tickets/${second.id}/foto`);
+    for (const [entry, account, otherAccount, bytes] of [[created, OWNER, OTHER, PNG], [second, OTHER, OWNER, replacementBytes]]) {
+      const owned = await fetch(root + entry.foto_url, { headers: auth(account) });
+      assert.equal(owned.status, 200);
+      assert.equal(owned.headers.get('cache-control'), 'no-store');
+      assert.deepEqual(Buffer.from(await owned.arrayBuffer()), bytes);
+      const refused = await fetch(root + entry.foto_url, { headers: auth(otherAccount) });
+      assert.equal(refused.status, 404);
+      assert.equal(refused.headers.get('cache-control'), 'no-store');
+    }
+  });
+
   const ocrUrl = `${root}/api/v1/tickets/${created.id}/ocr`;
   const engine = require('../src/services/ocrWorkerClient');
   let markStarted;
