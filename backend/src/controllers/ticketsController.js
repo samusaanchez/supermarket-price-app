@@ -13,6 +13,17 @@ const { validateImagePrefix } = require('../services/receiptImageType');
 const recognizeOneReceipt = createOcrGate();
 const reserveOcrAttempt = createOcrBudget();
 
+const RECEIPT_ERROR_CODES = new Set([
+  'EACCES', 'EIO', 'ENOENT', 'ENOSPC', 'EPERM', 'ERROR_OCR',
+  '08006', '22012', '23502', '23503', '23505', '23514', '40001', '40P01', '57014',
+]);
+
+function receiptLogCode(error) {
+  const code = error?.code;
+  // Retain stable diagnostic categories, never provider error detail or file paths.
+  return RECEIPT_ERROR_CODES.has(code) ? code : 'ERROR_INTERNO';
+}
+
 // POST /tickets/:id/ocr  (lee la foto del ticket con Tesseract y devuelve líneas)
 async function ocr(req, res) {
   res.set('Cache-Control', 'no-store');
@@ -80,7 +91,7 @@ async function ocr(req, res) {
         message: 'No se pudo leer este HEIC o HEIF. Usa una foto en JPEG o PNG, o añade las líneas a mano.',
       } });
     }
-    console.error('Error en OCR del ticket:', err.code || err.name);
+    console.error('Error en OCR del ticket:', receiptLogCode(err));
     return res.status(500).json({
       error: { code: 'ERROR_OCR', message: 'No se pudo leer el ticket' },
     });
@@ -118,9 +129,9 @@ async function create(req, res) {
     if (!ticket) throw new Error('Missing saved ticket');
   } catch (err) {
     await unlink(req.file.path).catch((cleanupError) => {
-      if (cleanupError.code !== 'ENOENT') console.error('No se pudo limpiar la foto del ticket:', cleanupError.code);
+      if (cleanupError.code !== 'ENOENT') console.error('No se pudo limpiar la foto del ticket:', receiptLogCode(cleanupError));
     });
-    console.error('Error creando ticket:', err.code || err.name);
+    console.error('Error creando ticket:', receiptLogCode(err));
     return res.status(500).json({
       error: { code: 'ERROR_INTERNO', message: 'Algo falló' },
     });
@@ -148,7 +159,7 @@ async function list(req, res) {
     );
     return res.json({ tickets: rows.map(publicTicket) });
   } catch (err) {
-    console.error('Error listando tickets:', err.code || err.name);
+    console.error('Error listando tickets:', receiptLogCode(err));
     return res.status(500).json({
       error: { code: 'ERROR_INTERNO', message: 'Algo falló' },
     });
@@ -192,7 +203,7 @@ async function getById(req, res) {
       ticket: { ...publicTicket(ticketResult.rows[0]), items: itemsResult.rows },
     });
   } catch (err) {
-    console.error('Error obteniendo ticket:', err.code || err.name);
+    console.error('Error obteniendo ticket:', receiptLogCode(err));
     return res.status(500).json({
       error: { code: 'ERROR_INTERNO', message: 'Algo falló' },
     });
@@ -222,7 +233,7 @@ async function emparejar(req, res) {
 
     return res.json({ resultados, resumen });
   } catch (err) {
-    console.error('Error emparejando líneas:', err.code || err.name);
+    console.error('Error emparejando líneas:', receiptLogCode(err));
     return res.status(500).json({
       error: { code: 'ERROR_INTERNO', message: 'Algo falló' },
     });
@@ -359,7 +370,7 @@ async function confirmar(req, res) {
     });
   } catch (err) {
     if (client) await client.query('ROLLBACK').catch(() => {});
-    console.error('Error confirmando ticket:', err.code || err.name);
+    console.error('Error confirmando ticket:', receiptLogCode(err));
     return res.status(500).json({
       error: { code: 'ERROR_INTERNO', message: 'Algo falló' },
     });
