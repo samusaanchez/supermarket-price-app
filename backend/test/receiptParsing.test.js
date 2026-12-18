@@ -291,6 +291,18 @@ test('OCR does not substitute explicitly marked reference prices for line prices
   ]);
 });
 
+test('OCR distinguishes a rate per 100 g from a package weight and final amount', () => {
+  const { lineas, revision } = analizarLineas([
+    'PRECIO POR 100 G 2,49', 'JAMÓN DE PRUEBA €/100G 2,49',
+    'JAMÓN DE PRUEBA 3,74 2,49 EUR / 100 G', 'QUESO TIERNO 100 G 2,49',
+    'JAMÓN DE PRUEBA 150 G 2,49 €/100 G 3,74',
+  ].join('\n'));
+  assert.deepEqual(lineas, [{ texto: 'QUESO TIERNO 100 G', precio: 2.49 },
+    { texto: 'JAMÓN DE PRUEBA 150 G 2,49 €/100 G', precio: 3.74 }]);
+  assert.deepEqual(revision.omitidas, [1, 2, 3].map((linea) => ({ linea, motivo: 'detalle_de_unidad' })));
+  assert.ok(revision.dudas.find(({ indice }) => indice === 1).motivos.includes('precio_de_referencia'));
+});
+
 test('OCR does not promote a reference price after a duplicated measurement multiplier', () => {
   const { lineas, revision } = analizarLineas([
     'PERA 0,452 kG Xx 1,99', 'MANZANA 0,500 kg X × 2,50',
