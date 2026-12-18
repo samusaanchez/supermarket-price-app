@@ -343,6 +343,19 @@ test('Spanish Tesseract separates purchases and tender in a synthetic perspectiv
   assert.equal(revision.omitidas.filter(({ motivo }) => motivo === 'pago_impuesto_o_cabecera').length, 4);
 });
 
+test('Spanish Tesseract reads leading euros without confusing payment or unit rates', {
+  skip: process.env.RECEIPT_OCR_SMOKE !== '1' && 'Configura RECEIPT_OCR_SMOKE=1 para probar el motor',
+  timeout: 15000,
+}, async () => {
+  const { recognizeReceipt } = require('../src/services/ocrWorkerClient');
+  const text = await recognizeReceipt(path.join(__dirname, 'ticket-euro-prefix-synthetic.png'));
+  const { lineas, revision } = analizarLineas(text);
+  assert.deepEqual(lineas, [{ texto: 'AVENA LUNA', precio: 1.34 }, { texto: 'ZUMO LUNA', precio: 1.45 }]);
+  assert.deepEqual(revision.omitidas.map(({ motivo }) => motivo), [
+    'detalle_de_unidad', 'pago_impuesto_o_cabecera', 'pago_impuesto_o_cabecera',
+  ]);
+});
+
 test('Spanish Tesseract keeps products while the parser withholds a split portal address', {
   skip: process.env.RECEIPT_OCR_SMOKE !== '1' && 'Configura RECEIPT_OCR_SMOKE=1 para probar el motor',
   timeout: 15000,
