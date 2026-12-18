@@ -24,9 +24,7 @@ router.post('/:id/confirmar', controller.confirmar);
 
 router.use((error, _req, res, next) => {
   // Provider errors can contain file paths or row details. Do not echo or log them.
-  const code = typeof error.code === 'string' && /^[A-Z0-9_]{1,32}$/.test(error.code)
-    ? error.code : 'ERROR_INTERNO';
-  console.error('Error en ruta de tickets:', code);
+  console.error('Error en ruta de tickets:', controller.receiptLogCode(error));
   if (res.headersSent) return next(new Error('No se pudo completar la respuesta del ticket'));
   return res.status(500).json({ error: { code: 'ERROR_INTERNO', message: 'No se pudo completar la solicitud del ticket.' } });
 });
