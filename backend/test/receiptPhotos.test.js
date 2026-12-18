@@ -174,6 +174,34 @@ test('las fotos de tickets son privadas y las de catálogo siguen visibles', {
   assert.equal((await fetch(root + created.foto_url, { headers: auth(OTHER) })).status, 404);
   assert.equal((await fetch(root + `/uploads/${filename}`)).status, 404);
 
+  await t.test('private photo HEAD and GET keep the same ownership and cache rules', async () => {
+    const ownedHead = await fetch(root + created.foto_url, { method: 'HEAD', headers: auth(OWNER) });
+    assert.equal(ownedHead.status, 200);
+    assert.equal(ownedHead.headers.get('cache-control'), 'no-store');
+    assert.equal(ownedHead.headers.get('content-type'), 'image/png');
+    assert.equal(ownedHead.headers.get('content-length'), String(PNG.length));
+    assert.equal(ownedHead.headers.get('accept-ranges'), null);
+    assert.equal((await ownedHead.arrayBuffer()).byteLength, 0);
+
+    const unknownPhoto = `/api/v1/tickets/${randomUUID()}/foto`;
+    const foreignHead = await fetch(root + created.foto_url, { method: 'HEAD', headers: auth(OTHER) });
+    const absentHead = await fetch(root + unknownPhoto, { method: 'HEAD', headers: auth(OTHER) });
+    for (const response of [foreignHead, absentHead]) {
+      assert.equal(response.status, 404);
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      assert.equal(response.headers.get('content-type'), 'application/json; charset=utf-8');
+      assert.equal((await response.arrayBuffer()).byteLength, 0);
+    }
+    assert.equal(foreignHead.headers.get('content-length'), absentHead.headers.get('content-length'));
+
+    const full = await fetch(root + created.foto_url, { headers: { ...auth(OWNER), Range: 'bytes=0-0' } });
+    assert.equal(full.status, 200);
+    assert.equal(full.headers.get('cache-control'), 'no-store');
+    assert.equal(full.headers.get('accept-ranges'), null);
+    assert.equal(full.headers.get('content-range'), null);
+    assert.deepEqual(Buffer.from(await full.arrayBuffer()), PNG);
+  });
+
   await t.test('the same uploaded filename does not mix private photos across accounts', async (subtest) => {
     const replacementBytes = await readFile(path.join(__dirname, 'ticket-synthetic.png'));
     assert.notDeepEqual(replacementBytes, PNG);
