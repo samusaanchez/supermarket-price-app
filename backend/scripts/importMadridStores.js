@@ -9,6 +9,8 @@ const REVIEW_HOST = new Map(Object.entries({
   Carrefour: 'www.carrefour.es', Dia: 'www.dia.es', Lidl: 'www.lidl.es',
   Mercadona: 'info.mercadona.es', Supercor: 'www.supercor.es',
 }));
+// Keep the same conservative ETRS89 cutoff as the census preparation and comparison.
+const COORDINATE_TRANSITION = '2017-09-15';
 const MATCH_RADIUS_M = 50;
 const MAX_IMPORT = 100;
 
@@ -35,6 +37,9 @@ function inputRows(preview, reviewed) {
   const iso = `${date[3]}-${date[2]}-${date[1]}`;
   const utc = new Date(`${iso}T00:00:00Z`);
   if (Number.isNaN(utc.getTime()) || !utc.toISOString().startsWith(iso)) throw new Error('Fecha censal no válida.');
+  if (iso <= COORDINATE_TRANSITION) {
+    throw new Error('El censo debe tener una carga posterior al 15/09/2017 para usar coordenadas ETRS89.');
+  }
   return reviewed.map((review) => {
     const key = review.id_local;
     if (review.aprobado !== true || typeof key !== 'string' || !/^\d{4,15}$/.test(key) || seen.has(key)) {
