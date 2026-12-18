@@ -257,6 +257,7 @@ async function confirmar(req, res) {
   const { supermercado_id, fecha_compra, total_ticket, items } = input;
 
   let client;
+  let discardConnection = false;
   try {
     client = await pool.connect();
     await client.query('BEGIN');
@@ -369,13 +370,20 @@ async function confirmar(req, res) {
       precios_actualizados: preciosActualizados,
     });
   } catch (err) {
-    if (client) await client.query('ROLLBACK').catch(() => {});
+    if (client) {
+      try {
+        await client.query('ROLLBACK');
+      } catch {
+        // A client with unknown transaction state cannot return to the pool.
+        discardConnection = true;
+      }
+    }
     console.error('Error confirmando ticket:', receiptLogCode(err));
     return res.status(500).json({
       error: { code: 'ERROR_INTERNO', message: 'Algo falló' },
     });
   } finally {
-    client?.release();
+    client?.release(discardConnection);
   }
 }
 
