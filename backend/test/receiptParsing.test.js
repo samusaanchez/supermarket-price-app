@@ -89,6 +89,19 @@ test('Tesseract recognizes products but does not turn printed settlement lines i
   assert.equal(revision.omitidas.filter((line) => line.motivo === 'pago_impuesto_o_cabecera').length, 4);
 });
 
+test('OCR classifies complete settled-payment and cash-received fields without matching prefixes', () => {
+  const { lineas, revision } = analizarLineas([
+    'LECHE LUNA 1,29', 'PAGO REALIZADO 1,29', 'PAGO RECIBIDO:1,29 EUR',
+    'DINERO ENTREGADO 5,00 €', 'DINERO RECIBIDO: 5,00',
+    'DINERO RECIBIDO JUEGO 3,20', 'PAGO REALIZADO PEGATINA 1,00',
+    'PAGO RECIBIDO 1;29',
+  ].join('\n'));
+  assert.deepEqual(lineas, [{ texto: 'LECHE LUNA', precio: 1.29 },
+    { texto: 'DINERO RECIBIDO JUEGO', precio: 3.20 }, { texto: 'PAGO REALIZADO PEGATINA', precio: 1.00 }]);
+  assert.deepEqual(revision.omitidas, [2, 3, 4, 5].map((linea) => ({ linea, motivo: 'pago_impuesto_o_cabecera' }))
+    .concat({ linea: 8, motivo: 'importe_final_no_claro' }));
+});
+
 test('OCR keeps paid, tendered and change labels out of products across layouts', () => {
   const { lineas, revision } = analizarLineas([
     'AVENA TOSTADA 2,35', 'PAGO EN METALICO: 2,35', 'RECIBIDO EN METÁLICO 10,00',
