@@ -89,6 +89,26 @@ test('Tesseract recognizes products but does not turn printed settlement lines i
   assert.equal(revision.omitidas.filter((line) => line.motivo === 'pago_impuesto_o_cabecera').length, 4);
 });
 
+test('OCR handles a single euro marker before an amount without reclassifying tender or unit rates', () => {
+  const result = analizarLineas([
+    'AVENA LUNA € 1,34', 'ZUMO LUNA €1,45', 'PAN LUNA EUR 1,20',
+    'DINERO RECIBIDO € 2,00', 'PAGO REALIZADO:€1,34', 'ENTR. EFEC. EUR 5,00',
+    'NARANJAS 250 G X € 2,00', 'NARANJAS € 2,00 / KG',
+    'AVENA LUNA € 1,34 EUR', 'AVENA LUNA $ 1,34', 'AVENA LUNA $ € 1,34',
+    'AVENA LUNA € 1;34', 'AVENA LUNA -€ 1,34', 'AVENA LUNA € -1,34',
+    'AVENA LUNA -€ +1,34', 'AVENA LUNA - € +1,34', 'AVENA LUNA € EUR 1,34',
+  ].join('\n'));
+  assert.deepEqual(result.lineas, [
+    { texto: 'AVENA LUNA', precio: 1.34 }, { texto: 'ZUMO LUNA', precio: 1.45 },
+    { texto: 'PAN LUNA', precio: 1.20 },
+  ]);
+  const reasons = Object.fromEntries(result.revision.omitidas.map(({ linea, motivo }) => [linea, motivo]));
+  for (const line of [4, 5, 6]) assert.equal(reasons[line], 'pago_impuesto_o_cabecera');
+  for (const line of [7, 8]) assert.equal(reasons[line], 'detalle_de_unidad');
+  for (const line of [9, 10, 11, 15, 16, 17]) assert.equal(reasons[line], 'importe_final_no_claro');
+  for (const line of [13, 14]) assert.equal(reasons[line], 'importe_no_positivo');
+});
+
 test('OCR classifies complete settled-payment and cash-received fields without matching prefixes', () => {
   const { lineas, revision } = analizarLineas([
     'LECHE LUNA 1,29', 'PAGO REALIZADO 1,29', 'PAGO RECIBIDO:1,29 EUR',
