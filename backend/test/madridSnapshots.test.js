@@ -94,3 +94,19 @@ test('census diff does not coerce load-date containers into text', () => {
   }
   assert.equal(compare(previous, latest).fecha_nueva, '2026-12-16');
 });
+
+test('census diff separates small coordinate changes from moves in either direction', () => {
+  const before = snapshot('15/12/2026', row('1001'), row('1002'), row('1003'), row('1004'));
+  // Approximate movement at 40.45°N: north 14.5/15.6 m, east 14.4/15.2 m.
+  const after = snapshot('16/12/2026', row('1001', undefined, { lat: 40.45013 }),
+    row('1002', undefined, { lat: 40.45014 }), row('1003', undefined, { lng: -3.65983 }),
+    row('1004', undefined, { lng: -3.65982 }));
+  const report = compare(before, after, { includeDetails: true });
+  assert.equal(report.por_estado.metadatos_para_revision, 2);
+  assert.equal(report.por_estado.identidad_o_ubicacion_para_revision, 2);
+  assert.deepEqual(report.cambios.map(({ id_local, motivos }) => [id_local, motivos]), [
+    ['1001', ['ajuste_posicion']], ['1002', ['posicion']],
+    ['1003', ['ajuste_posicion']], ['1004', ['posicion']],
+  ]);
+  assert.equal(report.escribe_bd, false);
+});
