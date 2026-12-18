@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { once } = require('node:events');
+const { setTimeout: delay } = require('node:timers/promises');
 const { readFile, unlink } = require('node:fs/promises');
 const path = require('node:path');
 const { promisify } = require('node:util');
@@ -279,5 +280,65 @@ test('real HTTP cycle: upload a synthetic receipt, review it and publish a branc
       [{ precio_confirmado: amount.toFixed(2) }]);
     const { rows: [{ tickets_subidos: countAfter }] } = await conn.query('SELECT tickets_subidos FROM usuarios WHERE id = $1', [owner]);
     assert.equal(Number(countAfter), Number(countBefore) + 1);
+  });
+
+  await t.test('a confirmation waits for a concurrent branch deactivation', async (race) => {
+    const { rows: [{ usuario_id: owner }] } = await conn.query('SELECT usuario_id FROM tickets WHERE id = $1', [ticket.id]);
+    const { rows: [{ id: pending }] } = await conn.query(`INSERT INTO tickets (usuario_id, foto_url, estado)
+      VALUES ($1, $2, 'pendiente') RETURNING id`, [owner, `/private-tickets/${randomUUID()}.png`]);
+    const attempt = () => request(`/tickets/${pending}/confirmar`, { method: 'POST', bearer, body: {
+      supermercado_id: otherBranchId, items: [{ producto_id: productId, precio: 1.52 }],
+    } });
+    const beforePrices = await snapshot();
+    const beforeUser = (await conn.query('SELECT tickets_subidos FROM usuarios WHERE id = $1', [owner])).rows;
+    const beforeHistory = (await conn.query('SELECT count(*) FROM precios_historico')).rows;
+    const originalConnect = pool.connect.bind(pool);
+    let waitingPid;
+    const capture = race.mock.method(pool, 'connect', async () => {
+      const real = await originalConnect();
+      return {
+        query(...args) {
+          const result = real.query(...args);
+          if (typeof args[0] === 'string' && args[0].includes('FROM supermercados') && args[1]?.[0] === otherBranchId) {
+            waitingPid = real.processID;
+          }
+          return result;
+        },
+        release: real.release.bind(real),
+      };
+    });
+    await conn.query('BEGIN');
+    let inFlight;
+    let response;
+    let committed = false;
+    try {
+      await conn.query('UPDATE supermercados SET activo = FALSE WHERE id = $1', [otherBranchId]);
+      inFlight = attempt().then((value) => { response = value; return value; });
+      const deadline = performance.now() + 5000;
+      let locked = false;
+      while (!locked && !response && performance.now() < deadline) {
+        if (waitingPid) {
+          const { rows: [row] } = await conn.query('SELECT pg_backend_pid() = ANY(pg_blocking_pids($1)) AS blocked', [waitingPid]);
+          locked = row.blocked;
+        }
+        if (!locked && !response) await delay(10);
+      }
+      assert.equal(locked, true, 'La confirmación debe esperar al cambio de la sucursal en PostgreSQL');
+      await conn.query('COMMIT');
+      committed = true;
+    } finally {
+      if (!committed) await conn.query('ROLLBACK');
+      if (inFlight) await inFlight;
+      capture.mock.restore();
+    }
+    assert.equal(response.status, 400);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.equal((await response.json()).error.code, 'SUPERMERCADO_NO_EXISTE');
+    assert.deepEqual(await snapshot(), beforePrices);
+    assert.deepEqual((await conn.query('SELECT count(*) FROM precios_historico')).rows, beforeHistory);
+    assert.deepEqual((await conn.query('SELECT tickets_subidos FROM usuarios WHERE id = $1', [owner])).rows, beforeUser);
+    assert.deepEqual((await conn.query('SELECT estado, supermercado_id FROM tickets WHERE id = $1', [pending])).rows,
+      [{ estado: 'pendiente', supermercado_id: null }]);
+    assert.equal((await conn.query('SELECT 1 FROM ticket_items WHERE ticket_id = $1', [pending])).rowCount, 0);
   });
 });
