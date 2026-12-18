@@ -1,5 +1,9 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
+const { spawnSync } = require('node:child_process');
+const { mkdtempSync, writeFileSync, rmSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const path = require('node:path');
 const { compare } = require('../scripts/compareMadridSnapshots');
 const SOURCE = 'https://datos.madrid.es/dataset/200085-0-censo-locales/resource/200085-5-censo-locales';
 const snapshot = (fecha, ...sucursales) => ({ fuente: SOURCE, crs_origen: 'EPSG:25830', crs_destino: 'EPSG:4326', fechas_carga: [fecha], filas_sin_fecha_carga: 0,
@@ -109,4 +113,33 @@ test('census diff separates small coordinate changes from moves in either direct
     ['1003', ['ajuste_posicion']], ['1004', ['posicion']],
   ]);
   assert.equal(report.escribe_bd, false);
+});
+
+test('census diff CLI requires intact UTF-8 and does not report a replacement address', (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'census-encoding-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const anterior = path.join(dir, 'anterior.json');
+  const nueva = path.join(dir, 'nueva.json');
+  const first = snapshot('15/12/2026', row('1001', 'Calle Ficción 18'));
+  const second = snapshot('16/12/2026', row('1001', 'Calle Ficción 18'));
+  writeFileSync(anterior, JSON.stringify(first));
+  const bytes = Buffer.from(JSON.stringify(second));
+  const compareFiles = () => spawnSync(process.execPath,
+    [path.join(__dirname, '../scripts/compareMadridSnapshots.js'), anterior, nueva], { encoding: 'utf8' });
+  writeFileSync(nueva, bytes);
+  const valid = compareFiles();
+  assert.equal(valid.status, 0, valid.stderr);
+  assert.equal(JSON.parse(valid.stdout).por_estado.sin_cambio, 1);
+  const accentAt = bytes.indexOf(Buffer.from('ó'));
+  assert.ok(accentAt >= 0);
+  const broken = Buffer.from(bytes);
+  broken[accentAt + 1] = 0x28;
+  for (const invalid of [broken, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), bytes])]) {
+    writeFileSync(nueva, invalid);
+    const result = compareFiles();
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, /No se pudo abrir un JSON local válido/);
+    assert.doesNotMatch(result.stderr, /Ficción|nueva\.json/);
+  }
 });
