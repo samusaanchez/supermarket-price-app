@@ -4,6 +4,8 @@ const path = require('node:path');
 const SOURCE = 'https://datos.madrid.es/dataset/200085-0-censo-locales/resource/200085-5-censo-locales';
 const HISTORICAL_SOURCE = 'https://datos.madrid.es/dataset/209548-0-censo-locales-historico/resource/209548-881-censo-locales-historico';
 const HISTORICAL_LOAD = '2026-12-09';
+// Same boundary as scripts/prepare_madrid_import.py. The transition day is not unambiguous.
+const COORDINATE_TRANSITION = '2017-09-15';
 const MAX_INPUT = 8 * 1024 * 1024;
 const MAX_STORES = 5000;
 const POSITION_REVIEW_METERS = 15;
@@ -57,6 +59,9 @@ function snapshot(value) {
     throw new Error('Los conteos por cadena no coinciden con las filas del censo.');
   }
   const date = censusDate(value.fechas_carga);
+  if (date <= COORDINATE_TRANSITION) {
+    throw new Error('La comparación ETRS89 requiere cargas posteriores al 15/09/2017.');
+  }
   if (value.fuente === HISTORICAL_SOURCE && date !== HISTORICAL_LOAD) {
     throw new Error('La fecha no coincide con este recurso del histórico de Actividades.');
   }
