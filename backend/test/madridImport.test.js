@@ -64,6 +64,16 @@ test('Madrid import requires explicit coverage of load dates before any query', 
   assert.equal(inputRows(source, reviewed)[0].observado_el, '2026-12-16');
 });
 
+test('Madrid import rejects coerced load-date containers before SQL', async () => {
+  const preview = input(candidate('9104', 40.415, -3.7));
+  const reviewed = [proof('9104')];
+  const noSql = { query: () => { throw new Error('SQL should not run'); } };
+  for (const dates of [[['16/12/2026']], { 0: '16/12/2026', length: 1 }, '16/12/2026', [null], []]) {
+    await assert.rejects(importStores(noSql, { ...preview, fechas_carga: dates }, reviewed, { apply: true }), /fecha única/);
+  }
+  assert.equal(inputRows(preview, reviewed)[0].observado_el, '2026-12-16');
+});
+
 test('Madrid pilot is read-only by default, idempotent, and preserves existing stores', {
   skip: !DB && 'Configura MADRID_IMPORT_TEST_DB con un PostgreSQL de pruebas',
 }, async (t) => {
