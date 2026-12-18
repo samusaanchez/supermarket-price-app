@@ -425,9 +425,13 @@ test('basket comparison ranks coverage before price and never substitutes anothe
     let releasePrices;
     const barrier = new Promise((resolve) => { releasePrices = resolve; });
     const execute = reader.query.bind(reader);
+    let comparisonSettings;
     const spy = race.mock.method(reader, 'query', async (...args) => {
       const result = await execute(...args);
       if (typeof args[0] === 'string' && /FROM lista_items li\s+JOIN productos/.test(args[0])) {
+        const settings = await execute(`SELECT current_setting('transaction_isolation') AS isolation,
+          current_setting('transaction_read_only') AS read_only`);
+        comparisonSettings = settings.rows[0];
         signalItems();
         await barrier;
       }
@@ -454,6 +458,7 @@ test('basket comparison ranks coverage before price and never substitutes anothe
       original = await pending;
       spy.mock.restore();
     }
+    assert.deepEqual(comparisonSettings, { isolation: 'repeatable read', read_only: 'on' });
     // 2.80 and 3.60 would mix a quantity and price from different commits.
     assert.deepEqual(await amount(original), [2, '1.20', '2.40', '2.40']);
     assert.deepEqual(await amount(await compare(otherListId, otherOwner)), [3, '1.40', '4.20', '4.20']);
