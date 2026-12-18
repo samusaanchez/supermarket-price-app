@@ -482,7 +482,9 @@ async function comparar(req, res) {
         error: { code: 'ID_INVALIDO', message: 'El id no es válido' },
       });
     }
-    console.error('Error comparando lista:', err);
+    // Database error details may contain identifiers or private row content.
+    const code = typeof err?.code === 'string' && /^[A-Z0-9]{5}$/.test(err.code) ? err.code : 'ERROR_INTERNO';
+    console.error('Error comparando lista:', code);
     return res.status(500).json({
       error: { code: 'ERROR_INTERNO', message: 'Algo falló' },
     });
