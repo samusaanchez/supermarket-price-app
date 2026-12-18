@@ -6,7 +6,7 @@ const { importStores, inputRows } = require('../scripts/importMadridStores');
 const SOURCE = 'https://datos.madrid.es/dataset/200085-0-censo-locales/resource/200085-5-censo-locales';
 const proof = (id_local) => ({ id_local, aprobado: true, evidencia_url: 'https://www.lidl.es/s/es-ES/tiendas/madrid/' });
 const candidate = (id_local, lat, lng) => ({ id_local, lat, lng, cadena: 'Lidl', direccion: `Calle Ficticia ${id_local}` });
-const input = (...sucursales) => ({ fuente: SOURCE, crs_destino: 'EPSG:4326', fechas_carga: ['16/12/2026'], sucursales });
+const input = (...sucursales) => ({ fuente: SOURCE, crs_destino: 'EPSG:4326', fechas_carga: ['16/12/2026'], filas_sin_fecha_carga: 0, sucursales });
 
 const DB = process.env.MADRID_IMPORT_TEST_DB;
 
@@ -48,6 +48,19 @@ test('Madrid import preflight refuses old and ambiguous ETRS89 load dates before
     await assert.rejects(importStores(noSql, ambiguous, reviewed, { apply: true }), /posterior al 15\/09\/2017/);
   }
   assert.equal(inputRows({ ...source, fechas_carga: ['16/09/2017'] }, reviewed)[0].observado_el, '2017-09-16');
+  assert.equal(inputRows(source, reviewed)[0].observado_el, '2026-12-16');
+});
+
+test('Madrid import requires explicit coverage of load dates before any query', async () => {
+  const source = input(candidate('9104', 40.415, -3.7));
+  const reviewed = [proof('9104')];
+  const noSql = { query: () => { throw new Error('SQL should not run'); } };
+  for (const value of [undefined, null, '0', 1]) {
+    const ambiguous = { ...source, filas_sin_fecha_carga: value };
+    for (const apply of [false, true]) {
+      await assert.rejects(importStores(noSql, ambiguous, reviewed, { apply }), /fecha de carga/);
+    }
+  }
   assert.equal(inputRows(source, reviewed)[0].observado_el, '2026-12-16');
 });
 
