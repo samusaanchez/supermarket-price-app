@@ -3,6 +3,7 @@
 
 import argparse
 from collections import Counter, defaultdict
+from datetime import date, datetime
 from itertools import combinations
 import json
 import math
@@ -22,10 +23,22 @@ NEARBY_METERS = 50
 NOVEMBER_2026_SOURCE = ('https://datos.madrid.es/dataset/209548-0-censo-locales-historico/'
                         'resource/209548-881-censo-locales-historico')
 NOVEMBER_2026_LOAD = '09/12/2026'
+COORDINATE_TRANSITION = date(2017, 9, 15)
 
 
 def source_for_snapshot(summary, snapshot):
     if snapshot == 'vigente':
+        dates = summary['fechas_carga']
+        if len(dates) != 1 or summary['filas_sin_fecha_carga'] != 0:
+            raise ValueError('La conversión ETRS89 requiere una sola fecha de carga, sin filas sin fecha.')
+        try:
+            load = datetime.strptime(dates[0], '%d/%m/%Y').date()
+        except ValueError as exc:
+            raise ValueError('Fecha de carga del censo no válida.') from exc
+        # The municipal document identifies the transition day, not a version
+        # within that day. Never assume which CRS an undated or boundary load uses.
+        if load.strftime('%d/%m/%Y') != dates[0] or load <= COORDINATE_TRANSITION:
+            raise ValueError('La conversión ETRS89 requiere una carga posterior al 15/09/2017.')
         return summary['fuente']
     if snapshot != 'historico-2026-11':
         raise ValueError('Recurso del histórico no verificado para este piloto.')
