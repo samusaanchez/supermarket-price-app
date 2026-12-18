@@ -30,8 +30,7 @@ function censusDate(values) {
 
 function snapshot(value) {
   if ((value?.fuente !== SOURCE && value?.fuente !== HISTORICAL_SOURCE) ||
-      (value.filas_sin_fecha_carga ?? 0) !== 0 ||
-      (value.fuente === HISTORICAL_SOURCE && value.filas_sin_fecha_carga !== 0) ||
+      value.filas_sin_fecha_carga !== 0 ||
       value.crs_origen !== 'EPSG:25830' || value?.crs_destino !== 'EPSG:4326' || !Array.isArray(value.sucursales) ||
       !value.sucursales.length || value.sucursales.length > MAX_STORES || value.transformados !== value.sucursales.length) {
     throw new Error('Usa una salida completa de prepare_madrid_import.py con --include-candidates.');
