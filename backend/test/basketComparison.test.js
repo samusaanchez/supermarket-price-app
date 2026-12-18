@@ -34,7 +34,10 @@ test('basket comparison ranks coverage before price and never substitutes anothe
       (2, 'Oeste ficticio', 'Cadena ficticia', true), (3, 'Sin precios', 'Cadena ficticia', true),
       (4, 'Aún inactivo', 'Cadena ficticia', false);`);
   t.mock.method(pool, 'query', (...args) => client.query(...args));
-  t.mock.method(pool, 'connect', async () => ({ query: (...args) => reader.query(...args), release() {} }));
+  const releases = [];
+  t.mock.method(pool, 'connect', async () => ({
+    query: (...args) => reader.query(...args), release(discard) { releases.push(Boolean(discard)); },
+  }));
   const owner = randomUUID();
   const otherOwner = randomUUID();
   const listId = randomUUID();
@@ -201,6 +204,31 @@ test('basket comparison ranks coverage before price and never substitutes anothe
   const siblingAfter = await compare(otherListId, otherOwner);
   assert.equal(siblingAfter.status, 200);
   assert.deepEqual(await siblingAfter.json(), siblingBeforeBody);
+
+  await t.test('a failed comparison rolls back and the connection serves a new request', async (failure) => {
+    const count = releases.length;
+    const execute = reader.query.bind(reader);
+    const query = failure.mock.method(reader, 'query', (text, ...args) =>
+      typeof text === 'string' && text.includes('FROM precios p')
+        ? execute('SELECT 1 / 0') : execute(text, ...args));
+    const log = failure.mock.method(console, 'error', () => {});
+    try {
+      const broken = await compare(otherListId, otherOwner);
+      assert.equal(broken.status, 500);
+      assert.equal(broken.headers.get('cache-control'), 'no-store');
+      assert.deepEqual(await broken.json(), { error: { code: 'ERROR_INTERNO', message: 'Algo falló' } });
+      assert.deepEqual(releases.slice(count), [false]);
+      const { rows: [state] } = await client.query('SELECT state FROM pg_stat_activity WHERE pid = $1', [reader.processID]);
+      assert.equal(state.state, 'idle');
+    } finally {
+      query.mock.restore();
+      log.mock.restore();
+    }
+    const retry = await compare(otherListId, otherOwner);
+    assert.equal(retry.status, 200);
+    assert.deepEqual(await retry.json(), siblingBeforeBody);
+    assert.deepEqual(releases.slice(count), [false, false]);
+  });
 
   await t.test('in-flight and fresh comparisons each use a coherent database snapshot', async (race) => {
     const branchResult = (value) => value.supermercados.find((branch) => branch.supermercado_id === 1);
