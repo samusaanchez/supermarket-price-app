@@ -21,7 +21,7 @@ const RATE_MULTIPLIER = /(?:^|\s)\d+(?:[.,]\d+)?\s*(?:kg|g|l|ml|uds?)?\s*[x×@]$
 const REPEATED_MEASURE_MULTIPLIER = /(?:^|\s)\d+(?:[.,]\d+)?\s*(?:kg|g|l|ml|uds?)\s*[x×]\s*[x×]$/i;
 const AMOUNT_BEFORE_RATE = /\b\d{1,4}[.,]\d{2}\s*(?:€|EUR)?\s*$/i;
 const QUANTITY_SUFFIX = /(?:^|\s)[x×]\s*\d+$/i;
-const BROKEN_DECIMAL = /(?:^|\s)(?:\d{1,4}[:;]\d{2}|[Il]\d{0,3}[.,]\d{2}|\d{1,4}[.,]\d[Oo])\s*(?:€|EUR)?$/;
+const BROKEN_DECIMAL = /(?:^|\s)(?:\d{1,4}[:;·]\d{2}|[Il]\d{0,3}[.,]\d{2}|\d{1,4}[.,]\d[Oo?])\s*(?:€|EUR)?$/;
 const UNCLEAR_PRICE_WITH_CURRENCY = /(?:^|\s)(?:\d{1,4}\s+\d{2}|\d{2,6})\s*(?:€|EUR)$/i;
 const CHAINS = [
   'Mercadona', 'Lidl', 'Carrefour', 'Consum', 'Alcampo', 'Aldi', 'Ahorramas', 'BM Supermercados',
