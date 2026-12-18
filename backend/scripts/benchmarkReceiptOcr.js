@@ -1,8 +1,9 @@
 const { execFile } = require('node:child_process');
-const { mkdtemp, rm } = require('node:fs/promises');
+const { mkdtemp, rm, writeFile } = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { promisify } = require('node:util');
+const sharp = require('sharp');
 const { recognizeReceipt } = require('../src/services/ocrWorkerClient');
 const { parsearLineas } = require('../src/services/receiptParsing');
 
@@ -59,6 +60,42 @@ function score(lines, { expected, referenceCents } = BASIC) {
   return metrics;
 }
 
+// APP1 for generated JPEGs only: little-endian TIFF, one SHORT Orientation=6.
+// Insert it without re-encoding so the tagged and untagged files share pixels.
+const EXIF_6 = Buffer.from('ffe1002245786966000049492a0008000000010012010300010000000600000000000000', 'hex');
+
+async function scoreFile(variante, file, config) {
+  try {
+    const lines = parsearLineas(await recognizeReceipt(file, { timeoutMs: 10_000 }));
+    return { variante, ...score(lines, config) };
+  } catch (error) {
+    return { variante, error_ocr: error.code ?? 'ERROR_OCR' };
+  }
+}
+
+async function benchmarkOrientation(config) {
+  const fixture = path.join(__dirname, '..', 'test', config.fixture);
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'ocr-ticket-orientation-'));
+  try {
+    const sideways = await sharp(fixture).rotate(270).jpeg({ quality: 85 }).toBuffer();
+    const tagged = Buffer.concat([sideways.subarray(0, 2), EXIF_6, sideways.subarray(2)]);
+    const meta = await sharp(tagged).metadata();
+    if (meta.orientation !== 6) throw new Error('No se pudo preparar la orientación del recibo ficticio.');
+    const normalized = await sharp(tagged).autoOrient().png().toBuffer();
+    const resultados = [];
+    for (const [variante, image] of [
+      ['png_original', null], ['jpeg_de_lado', sideways], ['jpeg_de_lado_exif_6', tagged], ['png_auto_orientado', normalized],
+    ]) {
+      const file = image ? path.join(dir, variante) : fixture;
+      if (image) await writeFile(file, image);
+      resultados.push(await scoreFile(variante, file, config));
+    }
+    return { fixture: config.fixture, productos_esperados: config.expected.size, resultados };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 async function benchmark(config) {
   const fixture = path.join(__dirname, '..', 'test', config.fixture);
   const dir = await mkdtemp(path.join(os.tmpdir(), 'ocr-ticket-benchmark-'));
@@ -78,12 +115,7 @@ async function benchmark(config) {
           throw new Error('No se pudo preparar una variante de imagen ficticia.');
         }
       }
-      try {
-        const lines = parsearLineas(await recognizeReceipt(file, { timeoutMs: 10_000 }));
-        results.push({ variante: variant, ...score(lines, config) });
-      } catch (error) {
-        results.push({ variante: variant, error_ocr: error.code ?? 'ERROR_OCR' });
-      }
+      results.push(await scoreFile(variant, file, config));
     }
     return { fixture: config.fixture, productos_esperados: config.expected.size, resultados: results };
   } finally {
@@ -104,8 +136,11 @@ if (require.main === module) {
       return reports;
     })();
   }
+  if (option === '--orientacion') {
+    result = (async () => [await benchmarkOrientation(BASIC), await benchmarkOrientation(REFERENCES)])();
+  }
   if (!result) {
-    console.error('Usa el comando sin argumentos, con --referencias o con --reducidas. No pases rutas ni recibos personales.');
+    console.error('Usa el comando sin argumentos, con --referencias, --reducidas o --orientacion. No pases rutas ni recibos personales.');
     process.exitCode = 1;
   } else {
     result.then((report) => console.log(JSON.stringify(report, null, 2))).catch((error) => {
