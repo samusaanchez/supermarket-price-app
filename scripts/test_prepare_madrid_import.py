@@ -77,6 +77,28 @@ class PrepareMadridImportTest(unittest.TestCase):
                 self.assertEqual(summary['locales_fuera_de_la_previsualizacion'], 1)
                 self.assertEqual(summary['motivos_revision'], {'registros_discrepantes': 1})
 
+    def test_only_independent_entrances_produce_separate_candidates(self):
+        # Local points on grouped or associated rows do not identify independent shops.
+        street = {'id_local': '9090101', 'id_epigrafe': '471102',
+                  'id_situacion_local': '1', 'id_tipo_acceso_local': '1',
+                  'rotulo': 'ALCAMPO', 'desc_distrito_local': 'Distrito ficticio',
+                  'coordenada_x_local': '440355.59', 'coordenada_y_local': '4472282.53',
+                  'clase_vial_edificio': 'CALLE', 'desc_vial_edificio': 'EDIFICIO FICTICIO',
+                  'num_edificio': '000010', 'fx_carga': '16/12/2026',
+                  'desc_vial_acceso': 'ACCESO FICTICIO', 'num_acceso': '000020',
+                  'coordenada_x_agrupacion': '440455.59', 'coordenada_y_agrupacion': '4472382.53'}
+        grouped = {**street, 'id_local': '9090102', 'id_tipo_acceso_local': '2'}
+        associated = {**street, 'id_local': '9090103', 'id_tipo_acceso_local': '12'}
+        stream = io.StringIO()
+        writer = csv.DictWriter(stream, delimiter=';', fieldnames=sorted(REQUIRED_FIELDS | street.keys()))
+        writer.writeheader()
+        writer.writerows([associated, street, grouped])
+        stream.seek(0)
+        summary, candidates = preview(stream)
+        self.assertEqual(summary['motivos_revision'], {'sin_entrada_independiente': 2})
+        self.assertEqual([(row['direccion'], row['x_utm'], row['y_utm']) for row in candidates],
+                         [('CALLE EDIFICIO FICTICIO 10', 440355.59, 4472282.53)])
+
     def test_preview_reports_dates_even_on_excluded_rows(self):
         stream = io.StringIO()
         fields = sorted(REQUIRED_FIELDS)
