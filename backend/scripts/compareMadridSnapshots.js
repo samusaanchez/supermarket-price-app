@@ -118,7 +118,9 @@ function compare(previous, next, { includeDetails = false } = {}) {
 function open(filename) {
   const stats = fs.statSync(filename);
   if (!stats.isFile() || stats.size > MAX_INPUT) throw new Error('Se necesita un JSON local de hasta 8 MiB.');
-  return JSON.parse(fs.readFileSync(filename, 'utf8'));
+  // Fail on damaged text instead of silently changing a street or chain name.
+  // Preserve the previous JSON parser's rejection of a leading BOM.
+  return JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(fs.readFileSync(filename)));
 }
 
 if (require.main === module) {
