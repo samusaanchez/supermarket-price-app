@@ -14,6 +14,40 @@ test('matching validates the whole request and preserves manual prices and order
     [{ texto: 'LECHE', precio: 0 }, { texto: '', precio: null }]);
 });
 
+test('normalized matches preserve each original receipt line and price', {
+  skip: !DB && 'Configura RECEIPT_PHOTO_TEST_DB con un PostgreSQL de pruebas',
+}, async (t) => {
+  const client = new Client({ connectionString: DB });
+  await client.connect();
+  t.after(() => client.end());
+  await client.query(`CREATE TEMP TABLE productos (
+    id uuid PRIMARY KEY, nombre text, marca text, tamano text, presentacion text, variante text
+  ); SET search_path TO pg_temp, public, pg_catalog;
+  INSERT INTO productos VALUES
+    ('00000000-0000-0000-0000-000000000010','CAFÉ','AURORA','250 g','BOLSA','molido'),
+    ('00000000-0000-0000-0000-000000000011','CAFÉ','AURORA','1 kg','BOLSA','grano');`);
+  let count = 0;
+  const wrapped = { query: (...args) => { count++; return client.query(...args); } };
+  const lines = matchingRows({ lineas: [
+    { texto: 'Café Aurora', precio: 1.20 }, { texto: 'CAFE AURORA', precio: 1.45 },
+    { texto: 'café aurora', precio: null }, { texto: 'CAFÉ AUR', precio: 0.95 },
+    { texto: 'CAFE AURORA', precio: 2.05 }, { texto: 'PAN NUBE', precio: null },
+  ] });
+  const results = await matchRows(wrapped, lines);
+  assert.equal(count, 1);
+  assert.deepEqual(results.map(({ texto, precio }) => [texto, precio]),
+    [['Café Aurora', 1.20], ['CAFE AURORA', 1.45], ['café aurora', null],
+      ['CAFÉ AUR', 0.95], ['CAFE AURORA', 2.05], ['PAN NUBE', null]]);
+  for (const index of [0, 1, 2, 4]) {
+    assert.equal(results[index].clasificacion, 'revisar');
+    assert.equal(results[index].similitud_top, 1);
+    assert.deepEqual(results[index].candidatos.map(({ tamano }) => tamano), ['250 g', '1 kg']);
+  }
+  assert.equal(results[3].clasificacion, 'revisar');
+  assert.ok(results[3].similitud_top < 1);
+  assert.deepEqual(results[5].candidatos, []);
+});
+
 test('matching limits and sorts equal candidates visibly for review', {
   skip: !DB && 'Configura RECEIPT_PHOTO_TEST_DB con un PostgreSQL de pruebas',
 }, async (t) => {
