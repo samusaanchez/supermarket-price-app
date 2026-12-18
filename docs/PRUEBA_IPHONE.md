@@ -48,6 +48,30 @@ Eso no verifica la cámara, la fototeca, Safari ni el empaquetado de iOS.
 
 [picker]: https://pub.dev/packages/image_picker
 
+## Safari en un iPhone físico (versión web)
+
+Esta prueba también queda pendiente. WebKitGTK de escritorio no cuenta como
+Safari en iOS. Usa la web y la API de pruebas por HTTPS, con certificados que
+el iPhone acepte y una cuenta ficticia. Anota la versión de iOS y el resultado
+como comprobado, fallido o no comprobado. No guardes imágenes, tokens,
+identificadores ni metadatos del archivo.
+
+- **Selector y cancelación.** Abre el selector de la web, cancela y comprueba
+  que no aparece un ticket nuevo en la lista. Vuelve a abrirlo y elige
+  `backend/test/ticket-synthetic.png`. Anota por separado si ves la vista
+  previa, si aparece el ticket
+  y si el OCR devuelve los importes esperados de 1,29 € y 2,15 €. La vista
+  previa no demuestra que el servidor haya recibido la imagen. Una subida
+  correcta tampoco demuestra qué formato llegó al servidor.
+- **Volver tras guardar.** En la sucursal de prueba, confirma una sola vez.
+  Usa Atrás y Adelante en Safari sin pulsar de nuevo el botón de confirmar.
+  Si la navegación sale de esa pantalla, vuelve a la lista desde la app.
+  Anota si el ticket aparece una sola vez como completado. Para afirmar que
+  no se duplicó la escritura, comprueba en la base de pruebas que se añadió
+  una fila de historial por cada línea confirmada, sin registrar su contenido.
+  Si no puedes consultar ese total, la comprobación del servidor queda
+  pendiente.
+
 ## Ubicación del mapa
 
 Abre el mapa sin pulsar **Centrarme**: no debe pedir ubicación. Pulsa el botón,
