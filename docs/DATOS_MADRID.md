@@ -26,6 +26,13 @@ La conversión usa [el sistema de coordenadas del Geoportal][crs]: EPSG:25830
 (UTM en metros) a EPSG:4326 (latitud y longitud). El filtro de extensión del mapa
 es una comprobación básica, no una prueba de pertenencia al municipio.
 
+La dirección de la previsualización viene de los campos de **edificio**; las
+coordenadas del local aproximan la entrada de los locales con acceso directo
+por la calle. Si el portal de acceso figura en otra calle, esos dos campos no
+son una confirmación de la misma entrada. El piloto deja los locales agrupados
+y los asociados fuera de los candidatos independientes, incluso si aparece un
+punto en su fila. Véase la [estructura municipal del censo][bm-esquema-censo].
+
 ## Comparar dos cargas del censo
 
 Guarda localmente dos salidas de `prepare_madrid_import.py --include-candidates`,
