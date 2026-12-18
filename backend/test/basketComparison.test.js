@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { once } = require('node:events');
 const { test } = require('node:test');
-const { Client } = require('pg');
+const { Client, Pool } = require('pg');
 const DB = process.env.RECEIPT_PHOTO_TEST_DB;
 
 test('basket comparison ranks coverage before price and never substitutes another branch', {
@@ -228,6 +228,53 @@ test('basket comparison ranks coverage before price and never substitutes anothe
     assert.equal(retry.status, 200);
     assert.deepEqual(await retry.json(), siblingBeforeBody);
     assert.deepEqual(releases.slice(count), [false, false]);
+  });
+
+  await t.test('a failed basket rollback discards the connection before retry', async (failure) => {
+    const testPool = new Pool({ connectionString: DB, max: 1, options: `-c search_path=${schema},pg_catalog` });
+    failure.after(() => testPool.end());
+    const pids = [];
+    const releaseModes = [];
+    let rollbackFailures = 0;
+    const replacement = failure.mock.method(pool, 'connect', async () => {
+      const connection = await testPool.connect();
+      const failFirst = pids.length === 0;
+      pids.push(connection.processID);
+      return {
+        query(text, ...arguments_) {
+          if (failFirst && typeof text === 'string' && text.includes('FROM precios p')) return connection.query('SELECT 1 / 0');
+          if (failFirst && text === 'ROLLBACK') {
+            rollbackFailures++;
+            // Simulate that a failed connection could not be rolled back.
+            throw new Error('synthetic rollback failure');
+          }
+          return connection.query(text, ...arguments_);
+        },
+        release(discard) {
+          releaseModes.push(Boolean(discard));
+          connection.release(discard);
+        },
+      };
+    });
+    const log = failure.mock.method(console, 'error', () => {});
+    try {
+      const broken = await compare(otherListId, otherOwner);
+      assert.equal(broken.status, 500);
+      assert.equal(broken.headers.get('cache-control'), 'no-store');
+      assert.deepEqual(await broken.json(), { error: { code: 'ERROR_INTERNO', message: 'Algo falló' } });
+      assert.equal(rollbackFailures, 1);
+      assert.deepEqual(releaseModes, [true]);
+      assert.equal(testPool.totalCount, 0);
+      const fresh = await compare(otherListId, otherOwner);
+      assert.equal(fresh.status, 200);
+      assert.deepEqual(await fresh.json(), siblingBeforeBody);
+      assert.equal(pids.length, 2);
+      assert.notEqual(pids[0], pids[1]);
+      assert.deepEqual(releaseModes, [true, false]);
+    } finally {
+      replacement.mock.restore();
+      log.mock.restore();
+    }
   });
 
   await t.test('in-flight and fresh comparisons each use a coherent database snapshot', async (race) => {
