@@ -32,6 +32,11 @@ const REFERENCES = {
   ],
 };
 
+const REDUCED_VARIANTS = [
+  ['png_original', null],
+  ...[70, 50, 35, 25].map((percentage) => [`jpeg_${percentage}_por_ciento`, ['-resize', `${percentage}%`, '-quality', '55']]),
+];
+
 function score(lines, { expected, referenceCents } = BASIC) {
   const metrics = { exactas: 0, importes_incorrectos: 0, omitidas: 0, extras: 0 };
   if (referenceCents) metrics.precios_referencia_propuestos = 0;
@@ -88,12 +93,22 @@ async function benchmark(config) {
 
 if (require.main === module) {
   const args = process.argv.slice(2);
-  const config = args.length === 0 ? BASIC : args.length === 1 && args[0] === '--referencias' ? REFERENCES : null;
-  if (!config) {
-    console.error('Usa el comando sin argumentos o con --referencias. No pases rutas ni recibos personales.');
+  const option = args.length === 0 ? '' : args.length === 1 ? args[0] : null;
+  let result;
+  if (option === '') result = benchmark(BASIC);
+  if (option === '--referencias') result = benchmark(REFERENCES);
+  if (option === '--reducidas') {
+    result = (async () => {
+      const reports = [];
+      for (const config of [BASIC, REFERENCES]) reports.push(await benchmark({ ...config, variants: REDUCED_VARIANTS }));
+      return reports;
+    })();
+  }
+  if (!result) {
+    console.error('Usa el comando sin argumentos, con --referencias o con --reducidas. No pases rutas ni recibos personales.');
     process.exitCode = 1;
   } else {
-    benchmark(config).then((result) => console.log(JSON.stringify(result, null, 2))).catch((error) => {
+    result.then((report) => console.log(JSON.stringify(report, null, 2))).catch((error) => {
       console.error(error.message);
       process.exitCode = 1;
     });
