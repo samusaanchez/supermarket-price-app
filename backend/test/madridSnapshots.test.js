@@ -61,3 +61,15 @@ test('census diff tracks the validated November 2026 archive without trusting a 
   const { inputRows } = require('../scripts/importMadridStores');
   assert.throws(() => inputRows(before, []), /prepare_madrid_import/);
 });
+
+
+test('census diff requires both ETRS89 loads after the coordinate transition', () => {
+  const earlier = snapshot('16/09/2017', row('1001'));
+  const later = snapshot('17/09/2017', row('1001'));
+  assert.equal(compare(earlier, later).por_estado.sin_cambio, 1);
+  for (const date of ['14/09/2017', '15/09/2017']) {
+    const ambiguous = snapshot(date, row('1001'));
+    assert.throws(() => compare(ambiguous, later), /posteriores al 15\/09\/2017/);
+    assert.throws(() => compare(earlier, ambiguous), /posteriores al 15\/09\/2017/);
+  }
+});
