@@ -101,6 +101,40 @@ test('basket comparison ranks coverage before price and never substitutes anothe
   assert.equal(perBranch[1].fecha_actualizacion.slice(0, 10), '2026-12-12');
   assert.equal(perBranch[2].fecha_actualizacion, null);
 
+  await t.test('basket totals preserve the deciding cent at the supported price and quantity limits', async () => {
+    const largeList = randomUUID();
+    const bulkProduct = randomUUID();
+    const singleProduct = randomUUID();
+    await client.query(`INSERT INTO listas_compra (id, usuario_id, nombre) VALUES ($1, $2, 'Cesta límite ficticia')`,
+      [largeList, owner]);
+    await client.query(`INSERT INTO productos (id, nombre, marca, tamano) VALUES
+      ($1, 'Lote ficticio', 'Marca de prueba', '999 g'), ($2, 'Unidad ficticia', 'Marca de prueba', '10 g')`,
+    [bulkProduct, singleProduct]);
+    await client.query(`INSERT INTO lista_items VALUES
+      ($1, $2, $3, 999, '2026-12-01'), ($4, $2, $5, 1, '2026-12-02')`,
+    [randomUUID(), largeList, bulkProduct, randomUUID(), singleProduct]);
+    await client.query(`INSERT INTO precios VALUES
+      ($1, 1, 9999.99, '2026-12-10'), ($1, 2, 9999.99, '2026-12-10'),
+      ($2, 1, 1.20, '2026-12-10'), ($2, 2, 1.19, '2026-12-10')`, [bulkProduct, singleProduct]);
+    try {
+      const response = await compare(largeList);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      const { supermercados } = await response.json();
+      assert.deepEqual(supermercados.map((branch) => [branch.supermercado_id, branch.productos_disponibles, branch.total]),
+        [[2, 2, '9989991.20'], [1, 2, '9989991.21'], [3, 0, '0.00']]);
+      assert.deepEqual(supermercados[0].items.map(({ cantidad, precio, subtotal }) => [cantidad, precio, subtotal]),
+        [[999, '9999.99', '9989990.01'], [1, '1.19', '1.19']]);
+      assert.deepEqual(supermercados[1].items.map(({ cantidad, precio, subtotal }) => [cantidad, precio, subtotal]),
+        [[999, '9999.99', '9989990.01'], [1, '1.20', '1.20']]);
+    } finally {
+      await client.query('DELETE FROM precios WHERE producto_id = ANY($1::uuid[])', [[bulkProduct, singleProduct]]);
+      await client.query('DELETE FROM lista_items WHERE lista_id = $1', [largeList]);
+      await client.query('DELETE FROM productos WHERE id = ANY($1::uuid[])', [[bulkProduct, singleProduct]]);
+      await client.query('DELETE FROM listas_compra WHERE id = $1', [largeList]);
+    }
+  });
+
   await client.query('UPDATE lista_items SET cantidad = 1 WHERE lista_id = $1', [listId]);
   await client.query('UPDATE precios SET precio = 10 WHERE supermercado_id = 1');
   await client.query('UPDATE precios SET precio = 0.50 WHERE supermercado_id = 2 AND producto_id = $1', [productA]);
