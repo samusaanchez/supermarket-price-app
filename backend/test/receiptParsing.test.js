@@ -326,6 +326,18 @@ test('OCR notes clearly unreadable amounts without guessing or treating IDs as p
     .concat({ linea: 7, motivo: 'descuento' }));
 });
 
+test('OCR reports question-mark and middle-dot damage without fixing text or prices', () => {
+  const { lineas, revision } = analizarLineas([
+    'NUBE REF 204 ZUMO 1,9?', 'NUBE REF 2O4 ZUMO 1,9O', 'NUBE REF 204 ZUMO 1·94',
+    'NUBE REF 2O4 ZUMO 1,94', 'BOLSA AZUL·CLARA 0,50', 'REFERENCIA 204?',
+  ].join('\n'));
+  assert.deepEqual(lineas, [
+    { texto: 'NUBE REF 2O4 ZUMO', precio: 1.94 }, { texto: 'BOLSA AZUL·CLARA', precio: 0.50 },
+  ]);
+  assert.deepEqual(revision.omitidas, [1, 2, 3].map((linea) => ({ linea, motivo: 'importe_final_no_claro' })));
+  assert.deepEqual(revision.dudas, []);
+});
+
 test('Tesseract and the parser distinguish price lines in a printed synthetic receipt', {
   skip: process.env.RECEIPT_OCR_SMOKE !== '1' && 'Configura RECEIPT_OCR_SMOKE=1 para probar el motor',
   timeout: 15000,
