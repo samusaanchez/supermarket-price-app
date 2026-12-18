@@ -9,6 +9,7 @@ const SAVINGS_LINE = /^(?:HA AHORRADO|VALE DESCUENTO)\b/i;
 const WEIGHT_DETAIL = /\b\d+(?:[.,]\d+)?\s*(?:kg|g)\b/i;
 const OFFER_DETAIL = /\b(?:DTO|OFERTA|PROMOCION|\d+[aª]?\s+UNIDAD|\d+\s*[x×]\s*\d+)\b/i;
 const REFERENCED_AMOUNT = /\b\d+[.,]\d{2}(?!\d)/g;
+const LEADING_CURRENCY_AMOUNT = /(^|[\s:+\-−])([\p{Sc}]|EUR)\s*([+\-−]?\s*\d{1,4}[.,]\d{2})\s*(€|EUR)?$/iu;
 const TERMINAL_PRICE = /\s([+\-−]?\s*\d{1,4}[.,]\d{2})\s*(?:€|EUR)?$/i;
 const QUANTITY = /^\d+[.)]?\s+(?:[x×]\s+)?(?=[\p{L}])/u;
 const UNIT_ONLY = /^\d+(?:[.,]\d+)?\s*(?:kg|g|l|ml|ud(?:s)?)\s*[x×@]/i;
@@ -36,15 +37,32 @@ function analizarLineas(textoCrudo) {
   const dudas = [];
   const omitidas = [];
   for (const [indice, raw] of textoCrudo.split('\n').entries()) {
-    const line = raw.trim().replace(/\s+/g, ' ');
+    let line = raw.trim().replace(/\s+/g, ' ');
     if (!line) continue;
-    const normalized = normalize(line);
     const amounts = line.match(REFERENCED_AMOUNT) ?? [];
     function omit(motivo) {
       if (amounts.length || BROKEN_DECIMAL.test(line) || UNCLEAR_PRICE_WITH_CURRENCY.test(line)) {
         omitidas.push({ linea: indice + 1, motivo });
       }
     }
+    // Move one explicit euro marker to the existing suffix format before
+    // classifying payment labels or unit details. Never convert another currency.
+    const leadingCurrency = LEADING_CURRENCY_AMOUNT.exec(line);
+    if (leadingCurrency) {
+      const [, separator, currency, amount, trailingCurrency] = leadingCurrency;
+      const left = line.slice(0, leadingCurrency.index);
+      const adjacentSign = /^[+\-−]$/.test(separator);
+      const signBefore = adjacentSign || /[+\-−]\s*$/.test(left);
+      const signAfter = /^[+\-−]/.test(amount.trimStart());
+      if (!/^(?:€|EUR)$/i.test(currency) || trailingCurrency || /(?:\p{Sc}|\bEUR)\s*$/iu.test(left) ||
+          (signBefore && signAfter) || (adjacentSign && !/\s$/.test(left))) {
+        omit('importe_final_no_claro');
+        continue;
+      }
+      const amountSeparator = separator === ':' || adjacentSign ? `${separator} ` : separator;
+      line = left + amountSeparator + amount.trimStart() + ' €';
+    }
+    const normalized = normalize(line);
     if (SAVINGS_LINE.test(normalized) || DISCOUNT.test(normalized)) {
       omit('descuento');
       continue;
