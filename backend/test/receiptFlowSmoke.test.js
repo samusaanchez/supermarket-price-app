@@ -29,7 +29,7 @@ test('receipt smoke database must be explicitly named and local', () => {
   ]) assert.throws(() => testConnection(url), /BD vacía desechable/);
 });
 
-test('real HTTP cycle: upload a synthetic receipt, review it and publish a branch price', {
+test('real HTTP cycle: confirm a synthetic receipt and refresh the exact branch price in a basket', {
   skip: !DB && 'Configura RECEIPT_FLOW_SMOKE_DB con una BD local vacía receipt_smoke_*',
   timeout: 35_000,
 }, async (t) => {
@@ -85,11 +85,35 @@ test('real HTTP cycle: upload a synthetic receipt, review it and publish a branc
            ('ARROZ', 'REDONDO', '1 kg', 'BOLSA') RETURNING id`);
   const [{ id: productId }, { id: riceA }, { id: riceB }] = product.rows;
   await conn.query(`INSERT INTO precios (producto_id, supermercado_id, precio, fuente) VALUES
-    ($1,$4,1.55,'manual'), ($1,$5,1.75,'manual'), ($2,$4,2.50,'manual'), ($3,$4,3.60,'manual')`,
+    ($1,$4,1.95,'manual'), ($1,$5,1.75,'manual'), ($2,$4,2.50,'manual'), ($3,$4,3.60,'manual')`,
     [productId, riceA, riceB, branchId, otherBranchId]);
   const snapshot = async () => (await conn.query(`SELECT producto_id, supermercado_id, precio, fuente, fecha_actualizacion
     FROM precios ORDER BY producto_id, supermercado_id`)).rows;
   const before = await snapshot();
+  const listResponse = await request('/listas', { method: 'POST', bearer, body: { nombre: 'Cesta sintética del ticket' } });
+  assert.equal(listResponse.status, 201);
+  const { lista } = await listResponse.json();
+  const added = await request(`/listas/${lista.id}/items`, { method: 'POST', bearer,
+    body: { producto_id: productId, cantidad: 2 } });
+  assert.equal(added.status, 201);
+  async function comparedMilks() {
+    const response = await request(`/listas/${lista.id}/comparar`, { bearer });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const basket = await response.json();
+    assert.equal(basket.items_count, 1);
+    const stores = basket.supermercados.filter(({ supermercado_id }) => [branchId, otherBranchId].includes(supermercado_id));
+    assert.equal(stores.length, 2);
+    return stores.map(({ supermercado_id, productos_disponibles, total, items }) => {
+      assert.equal(productos_disponibles, 1);
+      assert.equal(items.length, 1);
+      assert.equal(items[0].producto_id, productId);
+      assert.equal(items[0].cantidad, 2);
+      return [supermercado_id, items[0].precio, items[0].subtotal, total];
+    });
+  }
+  const basketBefore = [[otherBranchId, '1.75', '3.50', '3.50'], [branchId, '1.95', '3.90', '3.90']];
+  assert.deepEqual(await comparedMilks(), basketBefore);
   const image = await readFile(path.join(__dirname, 'ticket-branch-synthetic.png'));
   const payload = new FormData();
   payload.set('foto', new Blob([image], { type: 'image/png' }), 'ticket-sintetico.png');
@@ -203,10 +227,13 @@ test('real HTTP cycle: upload a synthetic receipt, review it and publish a branc
     assert.deepEqual(await uploadCounters(), countersBefore);
     assert.equal((await conn.query('SELECT 1 FROM ticket_items WHERE ticket_id = $1', [ticket.id])).rowCount, 0);
   });
+  // Upload, OCR and match suggestions cannot affect a shopper's comparison.
+  assert.deepEqual(await comparedMilks(), basketBefore);
   const confirm = await request(`/tickets/${ticket.id}/confirmar`, { method: 'POST', body, bearer });
   assert.equal(confirm.status, 200);
   assert.equal(confirm.headers.get('cache-control'), 'no-store');
   assert.equal((await confirm.json()).precios_actualizados, 1);
+  assert.deepEqual(await comparedMilks(), [[branchId, '1.29', '2.58', '2.58'], [otherBranchId, '1.75', '3.50', '3.50']]);
   const price = await request(`/productos/${productId}`, { bearer });
   assert.equal(price.status, 200);
   const details = await price.json();
