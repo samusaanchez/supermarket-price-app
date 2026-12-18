@@ -333,22 +333,28 @@ async function removeItem(req, res) {
 // GET /listas/:id/comparar
 async function comparar(req, res) {
   const listaId = req.params.id;
+  let client;
+  let discardConnection = false;
 
   try {
+    client = await pool.connect();
+    // Membership, branch availability and prices must describe the same instant.
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     // Comprobamos que la lista es del usuario
-    const listaResult = await pool.query(
+    const listaResult = await client.query(
       'SELECT id, nombre FROM listas_compra WHERE id = $1 AND usuario_id = $2',
       [listaId, req.userId]
     );
 
     if (listaResult.rows.length === 0) {
+      await client.query('COMMIT');
       return res.status(404).json({
         error: { code: 'NO_ENCONTRADO', message: 'Lista no encontrada' },
       });
     }
 
     // Items de la lista con la info del producto
-    const itemsResult = await pool.query(
+    const itemsResult = await client.query(
       `SELECT
          li.id AS item_id,
          li.cantidad,
@@ -368,6 +374,7 @@ async function comparar(req, res) {
     );
 
     if (itemsResult.rows.length === 0) {
+      await client.query('COMMIT');
       return res.json({
         lista: listaResult.rows[0],
         supermercados: [],
@@ -376,7 +383,7 @@ async function comparar(req, res) {
     }
 
     // Supermercados activos
-    const superResult = await pool.query(
+    const superResult = await client.query(
       `SELECT id, nombre, cadena
        FROM supermercados
        WHERE activo = TRUE
@@ -386,7 +393,7 @@ async function comparar(req, res) {
     // Precios de todos los productos de la lista en todos los supermercados
     // (una sola consulta para ahorrar viajes a la BD)
     const productoIds = itemsResult.rows.map((r) => r.producto_id);
-    const preciosResult = await pool.query(
+    const preciosResult = await client.query(
       `SELECT
          p.producto_id,
          p.supermercado_id,
@@ -397,6 +404,10 @@ async function comparar(req, res) {
        WHERE p.producto_id = ANY($1::uuid[])`,
       [productoIds]
     );
+
+    await client.query('COMMIT');
+    client.release();
+    client = undefined;
 
     // Índice para búsqueda rápida: {producto_id-supermercado_id → {precio, fecha}}
     const preciosMap = new Map();
@@ -459,6 +470,13 @@ async function comparar(req, res) {
       supermercados,
     });
   } catch (err) {
+    if (client) {
+      try {
+        await client.query('ROLLBACK');
+      } catch {
+        discardConnection = true;
+      }
+    }
     if (err.code === '22P02') {
       return res.status(400).json({
         error: { code: 'ID_INVALIDO', message: 'El id no es válido' },
@@ -468,6 +486,8 @@ async function comparar(req, res) {
     return res.status(500).json({
       error: { code: 'ERROR_INTERNO', message: 'Algo falló' },
     });
+  } finally {
+    client?.release(discardConnection);
   }
 }
 
