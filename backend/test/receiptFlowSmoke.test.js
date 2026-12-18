@@ -341,4 +341,44 @@ test('real HTTP cycle: upload a synthetic receipt, review it and publish a branc
       [{ estado: 'pendiente', supermercado_id: null }]);
     assert.equal((await conn.query('SELECT 1 FROM ticket_items WHERE ticket_id = $1', [pending])).rowCount, 0);
   });
+
+  await t.test('a failure in the second history insert rolls back the entire confirmation', async () => {
+    const { rows: [{ usuario_id: owner }] } = await conn.query('SELECT usuario_id FROM tickets WHERE id = $1', [ticket.id]);
+    const { rows: [{ id: pending }] } = await conn.query(`INSERT INTO tickets (usuario_id, foto_url, estado)
+      VALUES ($1, $2, 'pendiente') RETURNING id`, [owner, `/private-tickets/${randomUUID()}.png`]);
+    const payload = { supermercado_id: branchId, items: [
+      { producto_id: productId, precio: 1.65 }, { producto_id: riceA, precio: 2.61 },
+    ] };
+    const attempt = () => request(`/tickets/${pending}/confirmar`, { method: 'POST', body: payload, bearer });
+    const pricesBefore = await snapshot();
+    const historyCount = () => conn.query('SELECT count(*)::int AS total FROM precios_historico');
+    const ownerCount = () => conn.query('SELECT tickets_subidos FROM usuarios WHERE id = $1', [owner]);
+    const beforeHistory = (await historyCount()).rows[0].total;
+    const beforeOwner = (await ownerCount()).rows[0].tickets_subidos;
+    await conn.query('ALTER TABLE precios_historico ADD CONSTRAINT synthetic_reject_second_history CHECK (precio <> 2.61) NOT VALID');
+    try {
+      const failed = await attempt();
+      assert.equal(failed.status, 500);
+      assert.equal(failed.headers.get('cache-control'), 'no-store');
+      assert.deepEqual(await failed.json(), { error: { code: 'ERROR_INTERNO', message: 'Algo falló' } });
+      assert.deepEqual(await snapshot(), pricesBefore);
+      assert.equal((await historyCount()).rows[0].total, beforeHistory);
+      assert.equal((await ownerCount()).rows[0].tickets_subidos, beforeOwner);
+      assert.equal((await conn.query('SELECT 1 FROM ticket_items WHERE ticket_id = $1', [pending])).rowCount, 0);
+      assert.deepEqual((await conn.query('SELECT supermercado_id, estado FROM tickets WHERE id = $1', [pending])).rows,
+        [{ supermercado_id: null, estado: 'pendiente' }]);
+    } finally {
+      await conn.query('ALTER TABLE precios_historico DROP CONSTRAINT synthetic_reject_second_history');
+    }
+    const retried = await attempt();
+    assert.equal(retried.status, 200);
+    assert.equal((await retried.json()).precios_actualizados, 2);
+    assert.equal((await historyCount()).rows[0].total, beforeHistory + 2);
+    assert.equal(Number((await ownerCount()).rows[0].tickets_subidos), Number(beforeOwner) + 1);
+    const changed = (row) => row.supermercado_id === branchId && [productId, riceA].includes(row.producto_id);
+    const pricesAfter = await snapshot();
+    assert.deepEqual(pricesAfter.filter((row) => !changed(row)), pricesBefore.filter((row) => !changed(row)));
+    assert.deepEqual(new Map(pricesAfter.filter(changed).map((row) => [row.producto_id, row.precio])),
+      new Map([[productId, '1.65'], [riceA, '2.61']]));
+  });
 });
