@@ -10,6 +10,12 @@ function validEmail(value, { forRegistration = false } = {}) {
   return !forRegistration || /^[^\s@]+@[^\s@]+$/.test(value.trim());
 }
 
+// Keep raw account, row and connection details out of authentication logs.
+function databaseCode(error) {
+  return typeof error?.code === 'string' && /^[A-Z0-9]{5}$/.test(error.code)
+    ? error.code : 'ERROR_INTERNO';
+}
+
 function badInput(res, message) {
   return res.status(400).json({ error: { code: 'DATOS_INVALIDOS', message } });
 }
@@ -54,7 +60,7 @@ async function register(req, res) {
         },
       });
     }
-    console.error('Error en register:', err.code || err.name);
+    console.error('Error en register:', databaseCode(err));
     return res.status(500).json({
       error: { code: 'ERROR_INTERNO', message: 'Algo falló' },
     });
@@ -92,7 +98,7 @@ async function login(req, res) {
 
     // Actualizamos last_login (no bloqueante, si falla no importa)
     pool.query('UPDATE usuarios SET last_login = NOW() WHERE id = $1', [user.id])
-      .catch((err) => console.error('No se pudo actualizar last_login:', err));
+      .catch((err) => console.error('No se pudo actualizar last_login:', databaseCode(err)));
 
     const accessToken = tokenService.signAccessToken(user.id);
     const refreshToken = tokenService.signRefreshToken(user.id);
@@ -108,7 +114,7 @@ async function login(req, res) {
       refreshToken,
     });
   } catch (err) {
-    console.error('Error en login:', err.code || err.name);
+    console.error('Error en login:', databaseCode(err));
     return res.status(500).json({
       error: { code: 'ERROR_INTERNO', message: 'Algo falló' },
     });
@@ -162,7 +168,7 @@ async function refresh(req, res) {
     const accessToken = tokenService.signAccessToken(payload.sub);
     return res.json({ accessToken });
   } catch (err) {
-    console.error('Error en refresh:', err.code || err.name);
+    console.error('Error en refresh:', databaseCode(err));
     return res.status(500).json({
       error: { code: 'ERROR_INTERNO', message: 'Algo falló' },
     });
@@ -188,7 +194,7 @@ async function getMe(req, res) {
 
     return res.json({ user: rows[0] });
   } catch (err) {
-    console.error('Error en getMe:', err);
+    console.error('Error en getMe:', databaseCode(err));
     return res.status(500).json({
       error: { code: 'ERROR_INTERNO', message: 'Algo falló' },
     });
