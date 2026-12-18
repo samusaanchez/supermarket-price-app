@@ -239,9 +239,21 @@ test('basket comparison ranks coverage before price and never substitutes anothe
   await t.test('a failed comparison rolls back and the connection serves a new request', async (failure) => {
     const count = releases.length;
     const execute = reader.query.bind(reader);
-    const query = failure.mock.method(reader, 'query', (text, ...args) =>
-      typeof text === 'string' && text.includes('FROM precios p')
-        ? execute('SELECT 1 / 0') : execute(text, ...args));
+    let knownCode = true;
+    const query = failure.mock.method(reader, 'query', async (text, ...args) => {
+      if (typeof text !== 'string' || !text.includes('FROM precios p')) return execute(text, ...args);
+      if (!knownCode) {
+        const error = new Error('Fictitious private connection detail');
+        error.code = 'not a standard code: fictitious internal value';
+        throw error;
+      }
+      try {
+        return await execute('SELECT 1 / 0');
+      } catch (error) {
+        error.detail = 'Fictitious private list and catalogue data';
+        throw error;
+      }
+    });
     const log = failure.mock.method(console, 'error', () => {});
     try {
       const broken = await compare(otherListId, otherOwner);
@@ -249,6 +261,14 @@ test('basket comparison ranks coverage before price and never substitutes anothe
       assert.equal(broken.headers.get('cache-control'), 'no-store');
       assert.deepEqual(await broken.json(), { error: { code: 'ERROR_INTERNO', message: 'Algo falló' } });
       assert.deepEqual(releases.slice(count), [false]);
+      assert.deepEqual(log.mock.calls.map(({ arguments: args }) => args), [['Error comparando lista:', '22012']]);
+      knownCode = false;
+      const anotherFailure = await compare(otherListId, otherOwner);
+      assert.equal(anotherFailure.status, 500);
+      assert.equal(anotherFailure.headers.get('cache-control'), 'no-store');
+      assert.deepEqual(await anotherFailure.json(), { error: { code: 'ERROR_INTERNO', message: 'Algo falló' } });
+      assert.deepEqual(log.mock.calls.map(({ arguments: args }) => args),
+        [['Error comparando lista:', '22012'], ['Error comparando lista:', 'ERROR_INTERNO']]);
       const { rows: [state] } = await client.query('SELECT state FROM pg_stat_activity WHERE pid = $1', [reader.processID]);
       assert.equal(state.state, 'idle');
     } finally {
@@ -258,7 +278,7 @@ test('basket comparison ranks coverage before price and never substitutes anothe
     const retry = await compare(otherListId, otherOwner);
     assert.equal(retry.status, 200);
     assert.deepEqual(await retry.json(), siblingBeforeBody);
-    assert.deepEqual(releases.slice(count), [false, false]);
+    assert.deepEqual(releases.slice(count), [false, false, false]);
   });
 
   await t.test('a failed basket rollback discards the connection before retry', async (failure) => {
