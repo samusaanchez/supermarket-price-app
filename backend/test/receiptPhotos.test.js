@@ -153,11 +153,30 @@ test('las fotos de tickets son privadas y las de catálogo siguen visibles', {
   }
 
   const remaining = process.env.RECEIPT_OCR_SMOKE === '1' ? 4 : 5;
+  let shouldTimeOut = true;
   t.mock.method(engine, 'recognizeReceipt', (_file, { beforeStart }) => {
     beforeStart();
+    if (shouldTimeOut) {
+      shouldTimeOut = false;
+      const error = new Error('Detalle interno ficticio');
+      error.code = 'OCR_TIEMPO_AGOTADO';
+      throw error;
+    }
     return 'LECHE 1,29';
   });
-  for (let i = 0; i < remaining; i++) {
+  // Keep the timing deterministic: a separate worker test covers a real timeout.
+  const timedOut = await fetch(ocrUrl, { method: 'POST', headers: auth(OWNER) });
+  assert.equal(timedOut.status, 504);
+  assert.equal(timedOut.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await timedOut.json(), { error: {
+    code: 'OCR_TIEMPO_AGOTADO',
+    message: 'La lectura tardó demasiado. Prueba otra foto o añade las líneas a mano.',
+  } });
+  const { rows: [afterTimeout] } = await client.query('SELECT estado, foto_url FROM tickets WHERE id = $1', [created.id]);
+  assert.deepEqual(afterTimeout, { estado: 'pendiente', foto_url: stored.foto_url });
+  assert.ok((await stat(privateFile)).isFile());
+  // Subsequent jobs still run; the timed-out attempt counts once, not twice.
+  for (let i = 1; i < remaining; i++) {
     assert.equal((await fetch(ocrUrl, { method: 'POST', headers: auth(OWNER) })).status, 200);
   }
   const limited = await fetch(ocrUrl, { method: 'POST', headers: auth(OWNER) });
