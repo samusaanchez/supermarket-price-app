@@ -171,37 +171,37 @@ async function getById(req, res) {
   const ticketId = req.params.id;
 
   try {
-    const ticketResult = await pool.query(
+    // Read the owned header and lines in one statement so a simultaneous
+    // confirmation cannot mix a pending header with confirmed lines.
+    const { rows: [ticket] } = await pool.query(
       `SELECT t.id, t.supermercado_id, s.nombre AS supermercado_nombre,
               t.foto_url, t.estado, t.total_ticket, t.fecha_compra,
-              t.error_mensaje, t.created_at, t.updated_at
+              t.error_mensaje, t.created_at, t.updated_at,
+              COALESCE((
+                SELECT json_agg(json_build_object(
+                  'id', ti.id, 'texto_ocr', ti.texto_ocr, 'producto_id', ti.producto_id,
+                  'producto_nombre', p.nombre, 'producto_marca', p.marca,
+                  'precio_ocr', ti.precio_ocr::text, 'precio_confirmado', ti.precio_confirmado::text,
+                  'peso', ti.peso::text, 'es_peso_variable', ti.es_peso_variable,
+                  'cantidad', ti.cantidad, 'estado', ti.estado, 'orden', ti.orden
+                ) ORDER BY ti.orden, ti.created_at)
+                FROM ticket_items ti
+                LEFT JOIN productos p ON p.id = ti.producto_id
+                WHERE ti.ticket_id = t.id
+              ), '[]'::json) AS items
        FROM tickets t
        LEFT JOIN supermercados s ON s.id = t.supermercado_id
        WHERE t.id = $1 AND t.usuario_id = $2`,
       [ticketId, req.userId]
     );
 
-    if (ticketResult.rows.length === 0) {
+    if (!ticket) {
       return res.status(404).json({
         error: { code: 'NO_ENCONTRADO', message: 'Ticket no encontrado' },
       });
     }
 
-    const itemsResult = await pool.query(
-      `SELECT ti.id, ti.texto_ocr, ti.producto_id,
-              p.nombre AS producto_nombre, p.marca AS producto_marca,
-              ti.precio_ocr, ti.precio_confirmado,
-              ti.peso, ti.es_peso_variable, ti.cantidad, ti.estado, ti.orden
-       FROM ticket_items ti
-       LEFT JOIN productos p ON p.id = ti.producto_id
-       WHERE ti.ticket_id = $1
-       ORDER BY ti.orden, ti.created_at`,
-      [ticketId]
-    );
-
-    return res.json({
-      ticket: { ...publicTicket(ticketResult.rows[0]), items: itemsResult.rows },
-    });
+    return res.json({ ticket: publicTicket(ticket) });
   } catch (err) {
     console.error('Error obteniendo ticket:', receiptLogCode(err));
     return res.status(500).json({
