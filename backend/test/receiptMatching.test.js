@@ -14,6 +14,37 @@ test('matching validates the whole request and preserves manual prices and order
     [{ texto: 'LECHE', precio: 0 }, { texto: '', precio: null }]);
 });
 
+test('the full line limit preserves blank and repeated entries without padding the lookup', async () => {
+  const empty = matchingRows({ lineas: [{ texto: '  ', precio: 1.25 }, { texto: 'X' }] });
+  assert.deepEqual(await matchRows({ query() { assert.fail('No searchable line'); } }, empty), [
+    { texto: '', precio: 1.25, clasificacion: 'sin_match', similitud_top: 0, candidatos: [] },
+    { texto: 'X', precio: null, clasificacion: 'sin_match', similitud_top: 0, candidatos: [] },
+  ]);
+
+  const candidate = { id: '00000000-0000-0000-0000-000000000010', nombre: 'LECHE', marca: 'NUBE', similitud: 1 };
+  const input = Array.from({ length: MAX_LINES }, (_, index) => {
+    const texto = ['  LECHE NUBE ', 'X', '  '][index % 3];
+    return { texto, precio: index % 2 ? null : 1 + index / 100 };
+  });
+  input[MAX_LINES - 1] = { texto: ' ARROZ LUNA ', precio: 2.15 };
+  const lines = matchingRows({ lineas: input });
+  let calls = 0;
+  const results = await matchRows({
+    async query(_sql, params) {
+      calls++;
+      assert.deepEqual(params, [['LECHE NUBE', 'ARROZ LUNA']]);
+      return { rows: [{ texto: 'LECHE NUBE', ...candidate }] };
+    },
+  }, lines);
+  assert.equal(calls, 1);
+  assert.deepEqual(results, input.map(({ texto: raw, precio }) => {
+    const texto = raw.trim();
+    return texto === 'LECHE NUBE'
+      ? { texto, precio, clasificacion: 'auto', similitud_top: 1, candidatos: [candidate] }
+      : { texto, precio, clasificacion: 'sin_match', similitud_top: 0, candidatos: [] };
+  }));
+});
+
 test('normalized matches preserve each original receipt line and price', {
   skip: !DB && 'Configura RECEIPT_PHOTO_TEST_DB con un PostgreSQL de pruebas',
 }, async (t) => {
