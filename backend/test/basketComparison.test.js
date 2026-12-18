@@ -26,6 +26,7 @@ test('basket comparison ranks coverage before price and never substitutes anothe
       (2, 'Oeste ficticio', 'Cadena ficticia', true), (3, 'Sin precios', 'Cadena ficticia', true),
       (4, 'Aún inactivo', 'Cadena ficticia', false);`);
   t.mock.method(pool, 'query', (...args) => client.query(...args));
+  t.mock.method(pool, 'connect', async () => ({ query: (...args) => client.query(...args), release() {} }));
   const owner = randomUUID();
   const otherOwner = randomUUID();
   const listId = randomUUID();
