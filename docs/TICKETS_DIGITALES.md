@@ -109,6 +109,21 @@ cuatro variantes (original, giro de 4°, giro de 7° con contraste bajo y giro
 enderezado), con cero referencias propuestas. Son variantes de una sola
 imagen ficticia. Ningún modo acepta rutas de recibos ni guarda datos en la app.
 
+### JPEG reducido (dos recibos ficticios)
+
+```bash
+node scripts/benchmarkReceiptOcr.js --reducidas
+```
+
+Compara cada PNG original con copias a 70 %, 50 %, 35 % y 25 % de su tamaño,
+con calidad JPEG 55. En una ejecución local del 18/12/2026 se recuperaron los
+dos importes por recibo del original al 35 %. Al 25 %, ninguno de los dos
+recibos produjo líneas de producto. No hubo importes incorrectos ni se
+propusieron precios de referencia en estas dos imágenes de prueba. No es un
+umbral mínimo para fotos reales y no cambia la compresión, el OCR ni el guardado
+en la app. El modo usa solo las dos imágenes incluidas, no acepta rutas de
+usuario y borra los derivados temporales.
+
 ## Precios de referencia en el OCR
 
 El OCR no propone como precio de compra un importe marcado solo como precio
