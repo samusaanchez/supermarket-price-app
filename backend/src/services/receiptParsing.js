@@ -13,9 +13,9 @@ const LEADING_CURRENCY_AMOUNT = /(^|[\s:+\-−])([\p{Sc}]|EUR)\s*([+\-−]?\s*\d
 const TERMINAL_PRICE = /\s([+\-−]?\s*\d{1,4}[.,]\d{2})\s*(?:€|EUR)?$/i;
 const QUANTITY = /^\d+[.)]?\s+(?:[x×]\s+)?(?=[\p{L}])/u;
 const UNIT_ONLY = /^\d+(?:[.,]\d+)?\s*(?:kg|g|l|ml|ud(?:s)?)\s*[x×@]/i;
-const RATE_AFTER_AMOUNT = /(?:€|EUR)?\s*\/\s*(?:kg|g|l|ml|uds?)\.?$/i;
-const RATE_SLASH_AT_END = /\/\s*(?:kg|g|l|ml|uds?)\.?$/i;
-const RATE_WORD_BEFORE = /\b(?:PRECIO(?: POR)?|POR)\s+(?:KG|G|L|ML|UDS?)\.?$/i;
+const RATE_AFTER_AMOUNT = /(?:€|EUR)?\s*\/\s*(?:100\s*g|kg|g|l|ml|uds?)\.?$/i;
+const RATE_SLASH_AT_END = /\/\s*(?:100\s*g|kg|g|l|ml|uds?)\.?$/i;
+const RATE_WORD_BEFORE = /\b(?:PRECIO(?: POR)?|POR)\s+(?:100\s*G|KG|G|L|ML|UDS?)\.?$/i;
 const RATE_MULTIPLIER = /(?:^|\s)\d+(?:[.,]\d+)?\s*(?:kg|g|l|ml|uds?)?\s*[x×@]$/i;
 // OCR can duplicate a multiplication glyph after a measured quantity.
 const REPEATED_MEASURE_MULTIPLIER = /(?:^|\s)\d+(?:[.,]\d+)?\s*(?:kg|g|l|ml|uds?)\s*[x×]\s*[x×]$/i;
