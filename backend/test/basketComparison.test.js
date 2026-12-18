@@ -349,8 +349,60 @@ test('basket comparison ranks coverage before price and never substitutes anothe
     assert.equal(branchResult(await fresh.json()), undefined);
   });
 
-
-
-
+  await t.test('basket quantities and branch prices are read from the same committed state', async (race) => {
+    await client.query('UPDATE supermercados SET activo = TRUE WHERE id = 1');
+    await client.query('UPDATE lista_items SET cantidad = 2 WHERE lista_id = $1 AND producto_id = $2', [otherListId, productA]);
+    await client.query('UPDATE precios SET precio = 1.20 WHERE supermercado_id = 1 AND producto_id = $1', [productA]);
+    async function amount(response) {
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      const basket = await response.json();
+      assert.equal(basket.items_count, 1);
+      const branch = basket.supermercados.find(({ supermercado_id }) => supermercado_id === 1);
+      assert.ok(branch);
+      assert.equal(branch.productos_disponibles, 1);
+      const [item] = branch.items;
+      assert.equal(item.producto_id, productA);
+      return [item.cantidad, item.precio, item.subtotal, branch.total];
+    }
+    assert.deepEqual(await amount(await compare(otherListId, otherOwner)), [2, '1.20', '2.40', '2.40']);
+    let signalItems;
+    const itemsRead = new Promise((resolve) => { signalItems = resolve; });
+    let releasePrices;
+    const barrier = new Promise((resolve) => { releasePrices = resolve; });
+    const execute = reader.query.bind(reader);
+    const spy = race.mock.method(reader, 'query', async (...args) => {
+      const result = await execute(...args);
+      if (typeof args[0] === 'string' && /FROM lista_items li\s+JOIN productos/.test(args[0])) {
+        signalItems();
+        await barrier;
+      }
+      return result;
+    });
+    const pending = compare(otherListId, otherOwner);
+    let timer;
+    let original;
+    try {
+      await Promise.race([itemsRead, pending.then(() => { throw new Error('Comparison did not pause'); }),
+        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Expected item query')), 4000); })]);
+      await client.query('BEGIN');
+      try {
+        await client.query('UPDATE lista_items SET cantidad = 3 WHERE lista_id = $1 AND producto_id = $2', [otherListId, productA]);
+        await client.query('UPDATE precios SET precio = 1.40 WHERE supermercado_id = 1 AND producto_id = $1', [productA]);
+        await client.query('COMMIT');
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      }
+    } finally {
+      clearTimeout(timer);
+      releasePrices();
+      original = await pending;
+      spy.mock.restore();
+    }
+    // 2.80 and 3.60 would mix a quantity and price from different commits.
+    assert.deepEqual(await amount(original), [2, '1.20', '2.40', '2.40']);
+    assert.deepEqual(await amount(await compare(otherListId, otherOwner)), [3, '1.40', '4.20', '4.20']);
+  });
 
 });
