@@ -10,7 +10,10 @@ class ReceiptInputError extends Error {
 
 function decimal(value, decimals, max, allowZero = false) {
   if (typeof value === 'string') {
-    if (!/^\d+(?:\.\d+)?$/.test(value.trim()) || value.length > 20) return null;
+    const parts = /^(\d+)(?:\.(\d+))?$/.exec(value.trim());
+    if (!parts || value.length > 20) return null;
+    // Check the original fraction before Number can round away a nonzero digit.
+    if ((parts[2] ?? '').replace(/0+$/, '').length > decimals) return null;
     value = Number(value);
   }
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 ||
