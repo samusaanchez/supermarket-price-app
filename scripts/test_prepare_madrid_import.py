@@ -93,6 +93,17 @@ class PrepareMadridImportTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             source_for_snapshot(summary, 'historico-2026-11')
 
+    def test_current_conversion_refuses_unestablished_coordinate_date(self):
+        def metadata(*dates, missing=0):
+            return {'fuente': SOURCE, 'fechas_carga': list(dates), 'filas_sin_fecha_carga': missing}
+        for summary in [metadata('14/09/2017'), metadata('15/09/2017'),
+                        metadata(), metadata('16/12/2026', missing=1),
+                        metadata('16/12/2026','17/12/2026'), metadata('31/02/2026')]:
+            with self.subTest(summary=summary), self.assertRaises(ValueError):
+                source_for_snapshot(summary, 'vigente')
+        self.assertEqual(source_for_snapshot(metadata('16/09/2017'), 'vigente'), SOURCE)
+        self.assertEqual(source_for_snapshot(metadata('16/12/2026'), 'vigente'), SOURCE)
+
     def test_archive_uses_official_resource_and_enforces_load_date(self):
         input_summary = {'fuente': SOURCE, 'fechas_carga': ['09/12/2026'], 'filas_sin_fecha_carga': 0}
         self.assertEqual(source_for_snapshot(input_summary, 'vigente'), SOURCE)
