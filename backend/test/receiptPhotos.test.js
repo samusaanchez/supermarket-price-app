@@ -37,9 +37,13 @@ test('las fotos de tickets son privadas y las de catálogo siguen visibles', {
   `);
   let lastUpload;
   let detailFailure;
+  let photoFailure;
   t.mock.method(pool, 'query', (sql, params) => {
     if (detailFailure && typeof sql === 'string' && sql.includes('t.error_mensaje')) {
       return Promise.reject(detailFailure);
+    }
+    if (photoFailure && typeof sql === 'string' && sql.includes('SELECT foto_url FROM tickets')) {
+      return Promise.reject(photoFailure);
     }
     if (typeof sql === 'string' && sql.includes('INSERT INTO tickets')) {
       lastUpload = path.join(PRIVATE_DIR, path.basename(params[1]));
@@ -103,6 +107,33 @@ test('las fotos de tickets son privadas y las de catálogo siguen visibles', {
     } finally {
       detailFailure = undefined;
     }
+  });
+
+  await t.test('receipt photo route errors only log known diagnostic codes', async (failure) => {
+    const log = failure.mock.method(console, 'error', () => {});
+    try {
+      for (const code of ['08006', 'FICTITIOUS_PRIVATE_MARKER', undefined]) {
+        photoFailure = Object.assign(new Error('Fictitious photo location'), {
+          code, detail: 'Fictitious provider details',
+        });
+        const result = await fetch(root + photo, { headers: auth(OWNER) });
+        assert.equal(result.status, 500);
+        assert.equal(result.headers.get('cache-control'), 'no-store');
+        assert.deepEqual(await result.json(), {
+          error: { code: 'ERROR_INTERNO', message: 'No se pudo completar la solicitud del ticket.' },
+        });
+      }
+      assert.deepEqual(log.mock.calls.map(({ arguments: args }) => args), [
+        ['Error en ruta de tickets:', '08006'],
+        ['Error en ruta de tickets:', 'ERROR_INTERNO'],
+        ['Error en ruta de tickets:', 'ERROR_INTERNO'],
+      ]);
+    } finally {
+      photoFailure = undefined;
+    }
+    const recovered = await fetch(root + photo, { headers: auth(OWNER) });
+    assert.equal(recovered.status, 200);
+    assert.deepEqual(Buffer.from(await recovered.arrayBuffer()), PNG);
   });
 
   const beforeReject = (await readdir(PRIVATE_DIR)).sort();
