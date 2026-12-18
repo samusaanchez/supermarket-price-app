@@ -229,10 +229,54 @@ test('real HTTP cycle: confirm a synthetic receipt and refresh the exact branch 
   });
   // Upload, OCR and match suggestions cannot affect a shopper's comparison.
   assert.deepEqual(await comparedMilks(), basketBefore);
-  const confirm = await request(`/tickets/${ticket.id}/confirmar`, { method: 'POST', body, bearer });
-  assert.equal(confirm.status, 200);
-  assert.equal(confirm.headers.get('cache-control'), 'no-store');
-  assert.equal((await confirm.json()).precios_actualizados, 1);
+  await t.test('a receipt detail reads its header and lines from one snapshot', { timeout: 5000 }, async (race) => {
+    let capture;
+    const captured = new Promise((resolve) => { capture = resolve; });
+    let resume;
+    const resumed = new Promise((resolve) => { resume = resolve; });
+    const query = pool.query.bind(pool);
+    let paused = false;
+    race.mock.method(pool, 'query', async (...args) => {
+      const result = await query(...args);
+      if (!paused && typeof args[0] === 'string' && args[0].includes('t.error_mensaje') && args[1]?.[0] === ticket.id) {
+        paused = true;
+        capture();
+        await resumed;
+      }
+      return result;
+    });
+    const pendingRead = request(`/tickets/${ticket.id}`, { bearer });
+    try {
+      await Promise.race([captured, delay(1300).then(() => { throw new Error('Receipt detail did not reach the read checkpoint'); })]);
+      const confirm = await request(`/tickets/${ticket.id}/confirmar`, { method: 'POST', body, bearer });
+      assert.equal(confirm.status, 200);
+      assert.equal(confirm.headers.get('cache-control'), 'no-store');
+      assert.equal((await confirm.json()).precios_actualizados, 1);
+    } finally {
+      resume();
+    }
+    const previous = await pendingRead;
+    assert.equal(previous.status, 200);
+    assert.equal(previous.headers.get('cache-control'), 'no-store');
+    const { ticket: previousTicket } = await previous.json();
+    assert.equal(previousTicket.estado, 'pendiente');
+    assert.equal(previousTicket.supermercado_id, null);
+    assert.deepEqual(previousTicket.items, []);
+
+    const fresh = await request(`/tickets/${ticket.id}`, { bearer });
+    assert.equal(fresh.status, 200);
+    assert.equal(fresh.headers.get('cache-control'), 'no-store');
+    const { ticket: freshTicket } = await fresh.json();
+    assert.equal(freshTicket.estado, 'completado');
+    assert.equal(freshTicket.supermercado_id, branchId);
+    assert.equal(freshTicket.items.length, 1);
+    assert.deepEqual(freshTicket.items[0], {
+      id: freshTicket.items[0].id, texto_ocr: 'LECHE ENTERA', producto_id: productId,
+      producto_nombre: 'LECHE', producto_marca: 'ENTERA', precio_ocr: null,
+      precio_confirmado: '1.29', peso: null, es_peso_variable: false, cantidad: 1,
+      estado: 'confirmado', orden: 0,
+    });
+  });
   assert.deepEqual(await comparedMilks(), [[branchId, '1.29', '2.58', '2.58'], [otherBranchId, '1.75', '3.50', '3.50']]);
   const price = await request(`/productos/${productId}`, { bearer });
   assert.equal(price.status, 200);
@@ -250,6 +294,27 @@ test('real HTTP cycle: confirm a synthetic receipt and refresh the exact branch 
   assert.equal((await request(`/tickets/${ticket.id}/confirmar`, { method: 'POST', body, bearer })).status, 409);
   const history = await conn.query('SELECT producto_id, supermercado_id, precio FROM precios_historico WHERE producto_id = ANY($1::uuid[])', [product.rows.map(({ id }) => id)]);
   assert.deepEqual(history.rows, [{ producto_id: productId, supermercado_id: branchId, precio: '1.29' }]);
+
+  await t.test('receipt detail preserves line ordering, decimal strings and missing product labels', async () => {
+    const { rows: [{ usuario_id: owner }] } = await conn.query('SELECT usuario_id FROM tickets WHERE id = $1', [ticket.id]);
+    const { rows: [{ id: pending }] } = await conn.query(`INSERT INTO tickets (usuario_id, foto_url, estado)
+      VALUES ($1, $2, 'pendiente') RETURNING id`, [owner, `/private-tickets/${randomUUID()}.png`]);
+    await conn.query(`INSERT INTO ticket_items (ticket_id, texto_ocr, producto_id, precio_ocr, peso,
+      orden, created_at, es_peso_variable) VALUES
+      ($1, 'Third', $2, NULL, NULL, 8, '2026-08-12T10:00:00Z', false),
+      ($1, 'Second', $2, 1.20, 0.540, 1, '2026-08-12T11:00:00Z', true),
+      ($1, 'First', NULL, NULL, NULL, 1, '2026-08-12T09:00:00Z', false)`, [pending, productId]);
+    const response = await request(`/tickets/${pending}`, { bearer });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const { ticket: read } = await response.json();
+    assert.deepEqual(read.items.map((line) => [line.texto_ocr, line.precio_ocr, line.peso,
+      line.es_peso_variable, line.producto_nombre, line.producto_marca]), [
+      ['First', null, null, false, null, null],
+      ['Second', '1.20', '0.540', true, 'LECHE', 'ENTERA'],
+      ['Third', null, null, false, 'LECHE', 'ENTERA'],
+    ]);
+  });
 
   await t.test('contradictory purchase dates stay unset without blocking a branch-local confirmation', async () => {
     const { rows: [{ id: juice }] } = await conn.query(`INSERT INTO productos (nombre, marca, tamano, presentacion)
