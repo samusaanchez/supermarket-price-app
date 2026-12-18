@@ -26,3 +26,23 @@ test('the explicit OCR model path fails closed when missing, then uses the file 
   await writeFile(path.join(directory, 'spa.traineddata'), 'synthetic file for path-validation only');
   assert.equal(await resolveOcrLanguage(), directory);
 });
+
+test('only an eligible OCR file reaches the attempt reservation', async (t) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'ocr-input-test-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  let reservations = 0;
+  const denied = new Error('synthetic reservation denied');
+  const beforeStart = () => {
+    reservations++;
+    throw denied;
+  };
+  for (const input of [path.join(directory, 'missing-synthetic.png'), directory]) {
+    await assert.rejects(recognizeReceipt(input, { beforeStart }), { code: 'OCR_FOTO_NO_ENCONTRADA' });
+  }
+  assert.equal(reservations, 0);
+  // The valid synthetic file reached reservation exactly once. Denial is
+  // returned unchanged instead of being mistaken for an OCR engine failure.
+  const valid = path.join(__dirname, 'ticket-synthetic.png');
+  await assert.rejects(recognizeReceipt(valid, { beforeStart }), (error) => error === denied);
+  assert.equal(reservations, 1);
+});
