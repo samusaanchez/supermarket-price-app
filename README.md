@@ -57,6 +57,16 @@ en UTF-8, sin importar datos reales:
   migraciones, crea una cuenta y un ticket ficticios y comprueba el OCR y la
   confirmación; no reutilices esa base para la siguiente ejecución.
 
+Comprueba la codificación del servidor en cada una de esas bases locales:
+
+```sql
+SHOW server_encoding;
+```
+
+Debe responder `UTF8`. Si responde `SQL_ASCII`, crea bases de pruebas nuevas en
+UTF-8. No basta con cambiar la codificación del cliente: PostgreSQL cuenta de
+forma distinta los caracteres con tilde o `ñ` en los campos de texto con límite.
+
 Con esas variables configuradas, el modelo español local y `pdfinfo`,
 `pdftotext` y `pdftoppm` (Poppler) disponibles:
 
