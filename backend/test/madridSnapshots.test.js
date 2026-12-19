@@ -160,3 +160,32 @@ test('census coverage flags the existing 20 percent boundary without declaring c
   }
   assert.throws(() => compare(before(10), { ...next(8), fechas_carga: ['15/12/2026'] }), /posterior/);
 });
+
+test('a district missing from one census cut does not prove closures or later openings', () => {
+  const retained = Array.from({ length: 8 }, (_, i) => row(String(4100 + i), undefined,
+    { distrito: 'Distrito Sierra de Prueba' }));
+  const temporarilyAbsent = Array.from({ length: 2 }, (_, i) => row(String(4200 + i), undefined,
+    { distrito: 'Distrito Lago de Prueba' }));
+  const original = snapshot('14/12/2026', ...retained, ...temporarilyAbsent);
+  const partial = snapshot('15/12/2026', ...retained);
+  const restored = snapshot('16/12/2026', ...temporarilyAbsent, ...retained);
+
+  const gap = compare(original, partial, { includeDetails: true });
+  assert.deepEqual(gap.avisos_cobertura, ['caida_total_de_al_menos_20_por_ciento']);
+  assert.deepEqual(gap.cambios, temporarilyAbsent.map(({ id_local }) =>
+    ({ id_local, estado: 'ausente_no_confirmada', motivos: [] })));
+
+  const recovery = compare(partial, restored, { includeDetails: true });
+  assert.deepEqual(recovery.avisos_cobertura, []);
+  assert.deepEqual(recovery.cambios, temporarilyAbsent.map(({ id_local }) =>
+    ({ id_local, estado: 'alta_para_revision', motivos: [] })));
+
+  const acrossGap = compare(original, restored, { includeDetails: true });
+  assert.equal(acrossGap.por_estado.sin_cambio, 10);
+  assert.deepEqual(acrossGap.cambios, []);
+  for (const report of [gap, recovery, acrossGap]) {
+    assert.equal(report.completitud_verificada, false);
+    assert.equal(report.ausencias_indican_cierre, false);
+    assert.equal(report.escribe_bd, false);
+  }
+});
