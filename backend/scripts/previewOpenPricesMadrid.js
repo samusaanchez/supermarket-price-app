@@ -39,6 +39,7 @@ function preview(snapshot, stores, asOf, { includeCandidates = false } = {}) {
   for (const row of items) if (validId(row?.id)) seen.set(row.id, (seen.get(row.id) ?? 0) + 1);
   const reasons = {};
   const candidates = [];
+  let storesByBrand;
   const bump = (reason) => { reasons[reason] = (reasons[reason] ?? 0) + 1; };
   for (const row of items) {
     if (!validId(row?.id) || seen.get(row.id) !== 1 || row.duplicate_of != null) {
@@ -61,7 +62,16 @@ function preview(snapshot, stores, asOf, { includeCandidates = false } = {}) {
     }
     const brand = fold(location.osm_brand);
     if (!brand) { bump('cadena_no_explicita'); continue; }
-    const confirmed = stores.filter((store) => fold(store.cadena) === brand && near(location.osm_lat, location.osm_lon, store));
+    // Group the reviewed stores once, only if a comparable observation needs them.
+    if (!storesByBrand) {
+      storesByBrand = new Map();
+      for (const store of stores) {
+        const key = fold(store.cadena);
+        if (!storesByBrand.has(key)) storesByBrand.set(key, []);
+        storesByBrand.get(key).push(store);
+      }
+    }
+    const confirmed = (storesByBrand.get(brand) ?? []).filter((store) => near(location.osm_lat, location.osm_lon, store));
     if (confirmed.length !== 1) { bump('sucursal_no_univoca_entre_las_revisadas'); continue; }
     bump('candidata_revision_manual');
     if (includeCandidates) candidates.push({
