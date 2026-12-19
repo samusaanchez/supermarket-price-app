@@ -415,3 +415,17 @@ test('Spanish Tesseract keeps products while the parser withholds a split portal
     assert.deepEqual(parsearLineas(text), [{ texto: 'LEGUMBRES COCIDAS', precio: 2.39 }], kind);
   }
 });
+
+test('standalone merchant signatures stay independent across receipt reads', () => {
+  const now = new Date('2026-12-19T03:00:00Z');
+  const inputs = [
+    ['CARREFOUR EXPRESS S.L.\nCALLE FICTICIA 12', 'Carrefour'],
+    ['*** DÍA MARKET ***\nCALLE FICTICIA 12', 'Dia'],
+    ['LIDL SUPERMERCADOS\nLIDL', 'Lidl'],
+    ['DÍA MARKET\nCARREFOUR CITY', null],
+    ['PAGO EN CARREFOUR EXPRESS', null],
+  ];
+  for (let pass = 0; pass < 3; pass++) {
+    for (const [header, expected] of inputs) assert.equal(parsearCabecera(header, now).cadena, expected, header);
+  }
+});
