@@ -143,3 +143,20 @@ test('census diff CLI requires intact UTF-8 and does not report a replacement ad
     assert.doesNotMatch(result.stderr, /Ficción|nueva\.json/);
   }
 });
+
+test('census coverage flags the existing 20 percent boundary without declaring closure', () => {
+  const identicalChain = Array.from({ length: 12 }, (_, i) => row(String(1600 + i)));
+  const before = (count) => snapshot('15/12/2026', ...identicalChain.slice(0, count));
+  const next = (kept) => snapshot('16/12/2026', ...identicalChain.slice(0, kept)
+    .map((r) => ({ ...r, cadena: '  CADENA FICTÍCIA ' })));
+  const drop = ['caida_total_de_al_menos_20_por_ciento'];
+  for (const [count, kept, warnings] of [[9, 7, []], [11, 9, []], [10, 8, drop], [12, 8, drop]]) {
+    const result = compare(before(count), next(kept));
+    assert.deepEqual(result.avisos_cobertura, warnings);
+    assert.equal(result.por_estado.ausente_no_confirmada, count - kept);
+    assert.equal(result.por_estado.sin_cambio, kept);
+    assert.equal(result.ausencias_indican_cierre, false);
+    assert.equal(result.completitud_verificada, false);
+  }
+  assert.throws(() => compare(before(10), { ...next(8), fechas_carga: ['15/12/2026'] }), /posterior/);
+});
