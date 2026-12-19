@@ -4,6 +4,8 @@ const { once } = require('node:events');
 const { test } = require('node:test');
 const { Client } = require('pg');
 const { confirmationInput } = require('../src/services/receiptConfirmation');
+const { isReceiptCalendarDay } = require('../src/services/receiptDate');
+const { parsearCabecera } = require('../src/services/receiptParsing');
 
 const DB = process.env.RECEIPT_PHOTO_TEST_DB;
 const owner = randomUUID();
@@ -19,6 +21,22 @@ test('confirmation requires a priced product and accepts a real ISO purchase dat
   assert.throws(() => confirmationInput({ ...body, items: [{ producto_id: null }] }), { code: 'ITEMS_REQUERIDOS' });
   assert.throws(() => confirmationInput({ ...body, items: [{ ...item, precio: 1.234 }] }), { code: 'PRECIO_INVALIDO' });
   assert.throws(() => confirmationInput({ ...body, items: [{ ...item, es_peso_variable: 1 }] }), { code: 'LINEA_INVALIDA' });
+});
+
+test('literal receipt dates follow Gregorian century rules independently of the OCR cutoff', () => {
+  const now = new Date('2026-12-19T04:00:00Z');
+  const body = { supermercado_id: 1, items: [item] };
+  assert.equal(isReceiptCalendarDay('2000-02-29'), true);
+  assert.equal(confirmationInput({ ...body, fecha_compra: '2000-02-29' }).fecha_compra, '2000-02-29');
+  assert.equal(parsearCabecera('FECHA: 29/02/2000', now).fecha, '2000-02-29');
+  for (const date of ['1900-02-29', '2100-02-29', '0000-12-19', '2026-04-31']) {
+    assert.equal(isReceiptCalendarDay(date), false);
+    assert.throws(() => confirmationInput({ ...body, fecha_compra: date }), { code: 'FECHA_INVALIDA' });
+    assert.equal(parsearCabecera(`FECHA: ${date}`, now).fecha, null);
+  }
+  // The shared helper knows calendar validity, not whether a date has arrived in Madrid.
+  assert.equal(isReceiptCalendarDay('2026-12-20'), true);
+  assert.equal(parsearCabecera('FECHA: 20/12/2026', now).fecha, null);
 });
 
 test('decimal strings keep their precision until receipt input is validated', () => {
