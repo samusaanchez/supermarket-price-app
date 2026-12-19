@@ -29,7 +29,11 @@ test('basket comparison ranks coverage before price and never substitutes anothe
     CREATE TABLE lista_items (id uuid, lista_id uuid, producto_id uuid, cantidad int, created_at timestamptz);
     CREATE TABLE productos (id uuid, nombre text, marca text, tamano text, presentacion text, variante text, cantidad_valor numeric, cantidad_unidad text);
     CREATE TABLE supermercados (id int, nombre text, cadena text, activo boolean);
-    CREATE TABLE precios (producto_id uuid, supermercado_id int, precio numeric(10,2), fecha_actualizacion timestamptz);
+    -- Keep the price domain from the current-prices migration: a missing
+    -- observation is an absent row, not a stored zero or null amount.
+    CREATE TABLE precios (producto_id uuid NOT NULL, supermercado_id int NOT NULL,
+      precio numeric(10,2) NOT NULL CHECK (precio > 0 AND precio < 10000),
+      fecha_actualizacion timestamptz, UNIQUE (producto_id, supermercado_id));
     INSERT INTO supermercados VALUES (1, 'Centro ficticio', 'Cadena ficticia', true),
       (2, 'Centro ficticio', 'Cadena ficticia', true), (3, 'Sin precios', 'Cadena ficticia', true),
       (4, 'Aún inactivo', 'Cadena ficticia', false);`);
