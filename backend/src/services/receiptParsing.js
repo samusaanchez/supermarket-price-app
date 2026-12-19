@@ -1,3 +1,5 @@
+const { isReceiptCalendarDay } = require('./receiptDate');
+
 const NON_PRODUCT = /\b(TOTAL|SUBTOTAL|IVA|BASE IMPONIBLE|CUOTA|TARJETA|BANCARIA|FACTURA|SIMPLIFICADA|TELEFONO|VISA|DEBIT|MASTERCARD|IMPORTE|CAMBIO|ENTREGA|EFECTIVO|CONTACTLESS|VERIFICAD|AUT|ARC|ATC)\b/i;
 const DISCOUNT = /^(?:DESCUENTO|DTO\.?|CUPON|AHORRO|PROMOCION)\b/i;
 const PAYMENT_LINE = /^(?:A PAGAR|PAGADO|PAGO CON|BIZUM|SU VUELTA|DEVOLUCION|SALDO|PUNTOS|N[.º°]? ARTICULOS)\b/i;
@@ -138,8 +140,7 @@ function findDate(header, today) {
     for (const [, isoYear, isoMonth, isoDay, day, , month, year] of markers) {
       if (year?.length === 2) return null;
       const date = `${isoYear ?? year}-${(isoMonth ?? month).padStart(2, '0')}-${(isoDay ?? day).padStart(2, '0')}`;
-      const utc = new Date(`${date}T00:00:00Z`);
-      if (!Number.isFinite(utc.getTime()) || utc.toISOString().slice(0, 10) !== date || date.startsWith('0000-') || date > today) return null;
+      if (!isReceiptCalendarDay(date) || date > today) return null;
       found.add(date);
     }
   }
