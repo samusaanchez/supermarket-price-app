@@ -64,13 +64,16 @@ def preview(stream):
     for raw in records:
         if None in raw or any(raw[k] is None for k in REQUIRED_FIELDS):
             raise ValueError(f'Fila CSV incompleta o con columnas extra: línea {records.line_num}')
-        r = {k: raw[k].strip() for k in REQUIRED_FIELDS}
-        if r['fx_carga']:
-            loads.add(r['fx_carga'])
+        # The shape and load date of every row matter, even if its activity
+        # cannot qualify. Only trim address and coordinate fields for candidates.
+        load = raw['fx_carga'].strip()
+        if load:
+            loads.add(load)
         else:
             missing_loads += 1
-        if r['id_epigrafe'] not in FOOD_SELF_SERVICE or r['id_situacion_local'] != '1':
+        if raw['id_epigrafe'].strip() not in FOOD_SELF_SERVICE or raw['id_situacion_local'].strip() != '1':
             continue
+        r = {k: raw[k].strip() for k in REQUIRED_FIELDS}
         local_id = r['id_local']
         if not local_id.isdecimal():
             raise ValueError(f'id_local inválido en la línea {records.line_num}')
