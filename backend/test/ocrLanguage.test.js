@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const os = require('node:os');
 const path = require('node:path');
-const { mkdtemp, rm, writeFile } = require('node:fs/promises');
+const { mkdir, mkdtemp, rm, writeFile } = require('node:fs/promises');
 const { test } = require('node:test');
 const { resolveOcrLanguage } = require('../src/services/ocrLanguage');
 const { recognizeReceipt } = require('../src/services/ocrWorkerClient');
@@ -18,13 +18,27 @@ test('the explicit OCR model path fails closed when missing, then uses the file 
   const previous = process.env.OCR_LANG_DIR;
   process.env.OCR_LANG_DIR = directory;
   t.after(() => { if (previous == null) delete process.env.OCR_LANG_DIR; else process.env.OCR_LANG_DIR = previous; });
-  let workerStarted = false;
-  await assert.rejects(recognizeReceipt(path.join(__dirname, 'ticket-synthetic.png'), {
-    beforeStart: () => { workerStarted = true; },
-  }), { code: 'OCR_IDIOMA_NO_DISPONIBLE' });
-  assert.equal(workerStarted, false);
-  await writeFile(path.join(directory, 'spa.traineddata'), 'synthetic file for path-validation only');
+  const fixture = path.join(__dirname, 'ticket-synthetic.png');
+  const model = path.join(directory, 'spa.traineddata');
+  let reservations = 0;
+  const unavailable = () => assert.rejects(recognizeReceipt(fixture, {
+    beforeStart: () => { reservations++; },
+  }), (error) => {
+    assert.equal(error.code, 'OCR_IDIOMA_NO_DISPONIBLE');
+    assert.ok(!error.message.includes(directory) && !error.message.includes('spa.traineddata'));
+    return true;
+  });
+  await unavailable();
+  await mkdir(model);
+  await unavailable();
+  await rm(model, { recursive: true });
+  await writeFile(model, '');
+  await unavailable();
+  await writeFile(model, 'synthetic file for path-validation only');
   assert.equal(await resolveOcrLanguage(), directory);
+  await rm(model);
+  await unavailable();
+  assert.equal(reservations, 0);
 });
 
 test('only an eligible OCR file reaches the attempt reservation', async (t) => {
