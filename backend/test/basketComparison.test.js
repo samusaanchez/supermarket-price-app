@@ -35,8 +35,16 @@ test('basket comparison ranks coverage before price and never substitutes anothe
       (4, 'Aún inactivo', 'Cadena ficticia', false);`);
   t.mock.method(pool, 'query', (...args) => client.query(...args));
   const releases = [];
+  const comparisonItemFields = [];
   t.mock.method(pool, 'connect', async () => ({
-    query: (...args) => reader.query(...args), release(discard) { releases.push(Boolean(discard)); },
+    async query(...args) {
+      const result = await reader.query(...args);
+      if (typeof args[0] === 'string' && /FROM lista_items li\s+JOIN productos/.test(args[0])) {
+        comparisonItemFields.push(result.fields.map(({ name }) => name));
+      }
+      return result;
+    },
+    release(discard) { releases.push(Boolean(discard)); },
   }));
   const owner = randomUUID();
   const otherOwner = randomUUID();
@@ -71,6 +79,7 @@ test('basket comparison ranks coverage before price and never substitutes anothe
   let response = await compare(listId);
   assert.equal(response.status, 200);
   const first = await response.json();
+  assert.deepEqual(comparisonItemFields.at(-1), ['item_id', 'cantidad', 'producto_id', 'nombre', 'marca', 'tamano']);
   assert.equal(first.items_count, 2);
   assert.deepEqual(first.supermercados.map((s) => [s.supermercado_id, s.productos_disponibles, s.total]),
     [[2, 2, '2.58'], [1, 2, '2.80'], [3, 0, '0.00']]);
