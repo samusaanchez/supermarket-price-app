@@ -361,11 +361,7 @@ async function comparar(req, res) {
          p.id AS producto_id,
          p.nombre,
          p.marca,
-         p.tamano,
-         p.presentacion,
-         p.variante,
-         p.cantidad_valor,
-         p.cantidad_unidad
+         p.tamano
        FROM lista_items li
        JOIN productos p ON p.id = li.producto_id
        WHERE li.lista_id = $1
