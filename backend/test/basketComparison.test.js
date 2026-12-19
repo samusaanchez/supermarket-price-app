@@ -30,8 +30,8 @@ test('basket comparison ranks coverage before price and never substitutes anothe
     CREATE TABLE productos (id uuid, nombre text, marca text, tamano text, presentacion text, variante text, cantidad_valor numeric, cantidad_unidad text);
     CREATE TABLE supermercados (id int, nombre text, cadena text, activo boolean);
     CREATE TABLE precios (producto_id uuid, supermercado_id int, precio numeric(10,2), fecha_actualizacion timestamptz);
-    INSERT INTO supermercados VALUES (1, 'Este ficticio', 'Cadena ficticia', true),
-      (2, 'Oeste ficticio', 'Cadena ficticia', true), (3, 'Sin precios', 'Cadena ficticia', true),
+    INSERT INTO supermercados VALUES (1, 'Centro ficticio', 'Cadena ficticia', true),
+      (2, 'Centro ficticio', 'Cadena ficticia', true), (3, 'Sin precios', 'Cadena ficticia', true),
       (4, 'Aún inactivo', 'Cadena ficticia', false);`);
   t.mock.method(pool, 'query', (...args) => client.query(...args));
   const releases = [];
@@ -62,8 +62,8 @@ test('basket comparison ranks coverage before price and never substitutes anothe
   await client.query(`INSERT INTO lista_items VALUES
     ($1,$2,$3,3,'2026-12-01'), ($4,$2,$5,2,'2026-12-02'), ($6,$7,$3,5,'2026-12-01')`,
     [itemA, listId, productA, itemB, productB, randomUUID(), otherListId]);
-  await client.query(`INSERT INTO precios VALUES ($1,1,0.10,'2026-12-10T12:00:00Z'), ($2,1,1.25,'2026-12-11'),
-    ($1,2,0.20,'2026-12-12T12:00:00Z'), ($2,2,0.99,'2026-12-13'), ($1,4,0.01,'2026-12-11'), ($2,4,0.01,'2026-12-11')`, [productA, productB]);
+  await client.query(`INSERT INTO precios VALUES ($1,1,0.10,'2026-12-10T12:00:00Z'), ($2,1,1.25,'2026-12-11T00:00:00Z'),
+    ($1,2,0.20,'2026-12-12T12:00:00Z'), ($2,2,0.99,'2026-12-13T00:00:00Z'), ($1,4,0.01,'2026-12-11'), ($2,4,0.01,'2026-12-11')`, [productA, productB]);
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise((resolve) => server.close(resolve)));
@@ -83,6 +83,16 @@ test('basket comparison ranks coverage before price and never substitutes anothe
   assert.equal(first.items_count, 2);
   assert.deepEqual(first.supermercados.map((s) => [s.supermercado_id, s.productos_disponibles, s.total]),
     [[2, 2, '2.58'], [1, 2, '2.80'], [3, 0, '0.00']]);
+  // Branches may have identical display labels. The precise branch ID,
+  // current unit price and observation timestamp must still stay together.
+  const sameLabelBranches = first.supermercados.filter(({ supermercado_nombre }) => supermercado_nombre === 'Centro ficticio');
+  assert.deepEqual(sameLabelBranches.map(({ supermercado_id, supermercado_cadena, items }) => [
+    supermercado_id, supermercado_cadena,
+    items.map(({ producto_id, precio, fecha_actualizacion }) => [producto_id, precio, fecha_actualizacion]),
+  ]), [
+    [2, 'Cadena ficticia', [[productA, '0.20', '2026-12-12T12:00:00.000Z'], [productB, '0.99', '2026-12-13T00:00:00.000Z']]],
+    [1, 'Cadena ficticia', [[productA, '0.10', '2026-12-10T12:00:00.000Z'], [productB, '1.25', '2026-12-11T00:00:00.000Z']]],
+  ]);
   const productLines = (branch) => branch.items.map((item) => [
     item.producto_id, item.nombre, item.marca, item.tamano, item.cantidad, item.precio, item.subtotal,
   ]);
