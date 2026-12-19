@@ -39,6 +39,35 @@ test('OCR excludes labeled discount sign variants without changing adjacent prod
   }
 });
 
+test('OCR keeps printed purchase amounts separate from returns, discounts and reference prices', () => {
+  const cases = [
+    ['DEVOLUCIÓN PAN -1,20', 'DTO. SOCIO -0,30'],
+    ['DEVOLUCION PAN −1,20', 'CUPÓN SOCIO €0,30'],
+    ['DEVOLUCIÓN PAN 1,20 -', 'DESCUENTO SOCIO 0,30−'],
+    ['DEVOLUCIÓN PAN (€1,20)', 'DTO. SOCIO 0,30'],
+  ];
+  const ordinary = 'PAN MOLDE 1,75';
+  const weighted = 'PLÁTANO 0,842 kg x 1,99 €/kg 1,66';
+  for (const [returned, discount] of cases) {
+    // The printed 1,66 is read as-is, even though the reference rate and weight
+    // would give 1,68 rounded to cents. The receipt total is not a product price.
+    const rows = [ordinary, returned, weighted, discount, 'TOTAL 1,91'];
+    for (const order of [rows, [weighted, discount, ordinary, returned, rows[4]]]) {
+      const result = analizarLineas(order.join('\n'));
+      const ordinaryLine = { texto: 'PAN MOLDE', precio: 1.75 };
+      const weightLine = { texto: 'PLÁTANO 0,842 kg x 1,99 €/kg', precio: 1.66 };
+      const weightFirst = order[0] === weighted;
+      assert.deepEqual(result.lineas, weightFirst ? [weightLine, ordinaryLine] : [ordinaryLine, weightLine]);
+      assert.deepEqual(result.revision.dudas, [
+        { indice: weightFirst ? 0 : 1, motivos: ['peso', 'varios_importes', 'precio_de_referencia'] },
+      ]);
+      assert.equal(result.revision.omitidas.length, 3);
+      assert.ok(result.revision.omitidas.some(({ linea, motivo }) =>
+        linea === order.indexOf(discount) + 1 && motivo === 'descuento'));
+    }
+  }
+});
+
 test('OCR: las coincidencias parciales no asignan cadena, calle o fecha', () => {
   assert.deepEqual(parsearCabecera('ALIMENTACIÓN MEDIANA\nAVENA Y FRUTOS SECOS\n31/02/2026'), {
     cadena: null, direccion: null, fecha: null,
