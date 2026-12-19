@@ -53,7 +53,10 @@ def normalizar_rotulo(value):
 
 def preview(stream):
     records = csv.DictReader(stream, delimiter=';', strict=True)
-    missing = REQUIRED_FIELDS - set(records.fieldnames or [])
+    fields = records.fieldnames or []
+    if len(fields) != len(set(fields)):
+        raise ValueError('El CSV de Actividades trae columnas repetidas.')
+    missing = REQUIRED_FIELDS - set(fields)
     if missing:
         raise ValueError('El CSV de Actividades no trae estas columnas: ' + ', '.join(sorted(missing)))
 
