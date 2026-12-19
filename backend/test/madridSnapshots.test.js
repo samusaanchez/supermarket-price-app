@@ -189,3 +189,22 @@ test('a district missing from one census cut does not prove closures or later op
     assert.equal(report.escribe_bd, false);
   }
 });
+
+test('the same local ID keeps spelling, district and street-number changes distinct', () => {
+  const previous = snapshot('15/12/2026',
+    row('5100', 'Calle Ejemplo 28', { distrito: 'Distrito Ficción' }),
+    row('5101', 'Calle Ejemplo 28', { distrito: 'Distrito Ficción' }),
+    row('5102', 'Calle Ejemplo 28', { distrito: 'Distrito Ficción' }));
+  const next = snapshot('16/12/2026',
+    row('5100', ' CALLE EJEMPLO 28 ', { distrito: 'DISTRITO FICCION' }),
+    row('5101', 'Calle Ejemplo 28', { distrito: 'Distrito Ficticio Nuevo' }),
+    row('5102', 'Calle Ejemplo 30', { distrito: 'Distrito Ficticio Nuevo' }));
+  const report = compare(previous, next, { includeDetails: true });
+  assert.deepEqual(report.por_estado, { sin_cambio: 1, alta_para_revision: 0,
+    metadatos_para_revision: 1, identidad_o_ubicacion_para_revision: 1, ausente_no_confirmada: 0 });
+  assert.deepEqual(report.cambios, [
+    { id_local: '5101', estado: 'metadatos_para_revision', motivos: ['distrito'] },
+    { id_local: '5102', estado: 'identidad_o_ubicacion_para_revision', motivos: ['direccion'] },
+  ]);
+  assert.equal(report.escribe_bd, false);
+});
