@@ -101,6 +101,29 @@ test('basket comparison ranks coverage before price and never substitutes anothe
   assert.equal(perBranch[1].fecha_actualizacion.slice(0, 10), '2026-12-12');
   assert.equal(perBranch[2].fecha_actualizacion, null);
 
+  await t.test('equal exact totals use numeric branch IDs after coverage and total', async () => {
+    const branches = [9, 11, 12, 102];
+    await client.query(`INSERT INTO supermercados (id, nombre, cadena, activo)
+      SELECT id, 'Sucursal ficticia ' || id, 'Cadena ficticia', TRUE FROM unnest($1::int[]) AS t(id)`, [branches]);
+    try {
+      await client.query(`INSERT INTO precios VALUES ($1,9,0.01,NULL),
+        ($1,11,0.11,NULL), ($2,11,0.28,NULL),
+        ($1,12,0.12,NULL), ($2,12,0.27,NULL),
+        ($1,102,0.20,NULL), ($2,102,0.15,NULL)`, [productA, productB]);
+      const result = await compare(listId);
+      assert.equal(result.status, 200);
+      const selected = (await result.json()).supermercados.filter((branch) => branches.includes(branch.supermercado_id));
+      assert.deepEqual(selected.map(({ supermercado_id, productos_disponibles, total }) =>
+        [supermercado_id, productos_disponibles, total]), [[11, 2, '0.89'], [12, 2, '0.90'], [102, 2, '0.90'], [9, 1, '0.03']]);
+      assert.deepEqual(selected.slice(1, 3).map(({ items }) => items.map(({ subtotal }) => subtotal)),
+        [['0.36', '0.54'], ['0.60', '0.30']]);
+      assert.equal(selected[3].items.find(({ producto_id }) => producto_id === productB).subtotal, null);
+    } finally {
+      await client.query('DELETE FROM precios WHERE supermercado_id = ANY($1::int[])', [branches]);
+      await client.query('DELETE FROM supermercados WHERE id = ANY($1::int[])', [branches]);
+    }
+  });
+
   await t.test('basket totals preserve the deciding cent at the supported price and quantity limits', async () => {
     const largeList = randomUUID();
     const bulkProduct = randomUUID();
