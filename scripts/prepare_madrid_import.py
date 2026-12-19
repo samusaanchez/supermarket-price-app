@@ -51,6 +51,7 @@ def prepare(candidates, existing):
     to_wgs84 = Transformer.from_crs(25830, 4326, always_xy=True)
     to_utm = Transformer.from_crs(4326, 25830, always_xy=True)
     nearby = defaultdict(set)
+    census_by_chain = defaultdict(list)
     out = []
     rejected = []
     for place in candidates:
@@ -60,13 +61,16 @@ def prepare(candidates, existing):
             continue
         lng, lat = to_wgs84.transform(x, y, errcheck=True)
         out.append({**place, 'lat': round(lat, 6), 'lng': round(lng, 6)})
+        census_by_chain[place['cadena']].append((place, normalizar_rotulo(place['direccion'])))
 
-    for a, b in combinations(out, 2):
-        distance = math.hypot(a['x_utm'] - b['x_utm'], a['y_utm'] - b['y_utm'])
-        same_address = normalizar_rotulo(a['direccion']) == normalizar_rotulo(b['direccion'])
-        if a['cadena'] == b['cadena'] and (same_address or distance <= NEARBY_METERS):
-            nearby[a['id_local']].add(b['id_local'])
-            nearby[b['id_local']].add(a['id_local'])
+    # Only same-chain pairs can be census duplicates. Normalize once per row,
+    # without changing its address, exact chain key or position in the output.
+    for group in census_by_chain.values():
+        for (a, address_a), (b, address_b) in combinations(group, 2):
+            if (address_a == address_b or
+                    math.hypot(a['x_utm'] - b['x_utm'], a['y_utm'] - b['y_utm']) <= NEARBY_METERS):
+                nearby[a['id_local']].add(b['id_local'])
+                nearby[b['id_local']].add(a['id_local'])
 
     existing_locations = []
     for store in existing:
