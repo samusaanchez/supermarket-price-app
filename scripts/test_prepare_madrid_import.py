@@ -128,6 +128,25 @@ class PrepareMadridImportTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             source_for_snapshot(summary, 'historico-2026-11')
 
+    def test_preview_still_checks_the_csv_shape_of_excluded_activities(self):
+        fields = sorted(REQUIRED_FIELDS)
+        row = {field: '' for field in fields}
+        row.update(id_epigrafe=' 999999 ', id_situacion_local=' 2 ', fx_carga=' 16/12/2026 ')
+        values = [row[field] for field in fields]
+        for malformed in (values + ['extra'], values[:-1]):
+            with self.subTest(columns=len(malformed)):
+                stream = io.StringIO()
+                writer = csv.writer(stream, delimiter=';')
+                writer.writerow(fields)
+                writer.writerow(malformed)
+                stream.seek(0)
+                with self.assertRaisesRegex(ValueError, 'Fila CSV incompleta o con columnas extra'):
+                    preview(stream)
+        summary, candidates = preview_rows([row])
+        self.assertEqual(summary['fechas_carga'], ['16/12/2026'])
+        self.assertEqual(summary['filas_sin_fecha_carga'], 0)
+        self.assertEqual(candidates, [])
+
     def test_current_conversion_refuses_unestablished_coordinate_date(self):
         def metadata(*dates, missing=0):
             return {'fuente': SOURCE, 'fechas_carga': list(dates), 'filas_sin_fecha_carga': missing}
