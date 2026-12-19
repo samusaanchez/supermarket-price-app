@@ -79,7 +79,9 @@ function preview(snapshot, stores, asOf, { includeCandidates = false } = {}) {
 function load(file) {
   const stat = fs.statSync(file);
   if (!stat.isFile() || stat.size > MAX_BYTES) throw new Error('Usa un archivo JSON local de hasta 8 MiB.');
-  return JSON.parse(fs.readFileSync(file, 'utf8'));
+  // Reject malformed bytes instead of changing the evidence before comparison.
+  // Keep rejecting a leading BOM, as with ordinary JSON.parse.
+  return JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(fs.readFileSync(file)));
 }
 
 function main(args) {
