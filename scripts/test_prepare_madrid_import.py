@@ -128,6 +128,17 @@ class PrepareMadridImportTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             source_for_snapshot(summary, 'historico-2026-11')
 
+    def test_preview_rejects_repeated_column_names(self):
+        required = sorted(REQUIRED_FIELDS)
+        for column in ('fx_carga', 'desc_vial_edificio', 'extra'):
+            fields = required + ['extra', column]
+            stream = io.StringIO(';'.join(fields) + '\n')
+            with self.subTest(column=column), self.assertRaisesRegex(ValueError, 'columnas repetidas'):
+                preview(stream)
+        summary, candidates = preview(io.StringIO(';'.join(required + ['extra']) + '\n'))
+        self.assertEqual(summary['fechas_carga'], [])
+        self.assertEqual(candidates, [])
+
     def test_preview_still_checks_the_csv_shape_of_excluded_activities(self):
         fields = sorted(REQUIRED_FIELDS)
         row = {field: '' for field in fields}
