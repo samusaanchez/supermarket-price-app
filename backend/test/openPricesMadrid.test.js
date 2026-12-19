@@ -1,5 +1,9 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
+const { spawnSync } = require('node:child_process');
+const { mkdtempSync, rmSync, writeFileSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const path = require('node:path');
 const { preview, validGtin } = require('../scripts/previewOpenPricesMadrid');
 
 const store = { id_local: '9101', cadena: 'Cadena ficticia', lat: 40.45, lng: -3.65 };
@@ -35,4 +39,38 @@ test('duplicates, different branches, discounts and future dates are held out', 
   });
   assert.deepEqual(preview({ items: [price] }, [store, { ...store, id_local: '9102' }], '2026-12-17').por_motivo,
     { sucursal_no_univoca_entre_las_revisadas: 1 });
+});
+
+
+test('Open Prices CLI rejects damaged local text without emitting a partial comparison', (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'open-prices-encoding-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const observations = path.join(dir, 'observations.json');
+  const census = path.join(dir, 'census.json');
+  const reviewed = path.join(dir, 'reviewed.json');
+  const named = { ...store, cadena: 'Dia', direccion: 'Calle Ficticia 12' };
+  const response = { items: [{ ...price, location: { ...location, osm_brand: 'Día' } }] };
+  writeFileSync(census, JSON.stringify({
+    fuente: 'https://datos.madrid.es/dataset/200085-0-censo-locales/resource/200085-5-censo-locales',
+    crs_destino: 'EPSG:4326', fechas_carga: ['16/12/2026'], filas_sin_fecha_carga: 0, sucursales: [named],
+  }));
+  writeFileSync(reviewed, JSON.stringify([{ id_local: named.id_local, aprobado: true, evidencia_url: 'https://www.dia.es/' }]));
+  const run = () => spawnSync(process.execPath, [path.join(__dirname, '../scripts/previewOpenPricesMadrid.js'),
+    observations, census, reviewed, '2026-12-17', '--include-candidates'], { encoding: 'utf8', timeout: 5000 });
+  const original = Buffer.from(JSON.stringify(response));
+  writeFileSync(observations, original);
+  const intact = run();
+  assert.equal(intact.status, 0, intact.stderr);
+  assert.equal(JSON.parse(intact.stdout).candidatas[0].id_local, named.id_local);
+  const accentAt = original.indexOf(Buffer.from('í'));
+  assert.ok(accentAt >= 0);
+  const damaged = Buffer.from(original);
+  damaged[accentAt + 1] = 0x28;
+  for (const input of [damaged, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), original])]) {
+    writeFileSync(observations, input);
+    const invalid = run();
+    assert.equal(invalid.status, 1);
+    assert.equal(invalid.stdout, '');
+    assert.match(invalid.stderr, /No se pudo leer un JSON local válido/);
+  }
 });
