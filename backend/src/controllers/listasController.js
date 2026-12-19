@@ -419,10 +419,19 @@ async function comparar(req, res) {
     }
 
     // Construimos la respuesta por supermercado
-    const supermercados = superResult.rows.map((s) => {
+    const ranked = superResult.rows.map((s) => {
+      let totalCents = 0n;
+      let available = 0;
       const items = itemsResult.rows.map((item) => {
         const key = `${item.producto_id}-${s.id}`;
         const precioInfo = preciosMap.get(key);
+        let subtotal = null;
+        if (precioInfo) {
+          const subtotalCents = toCents(precioInfo.precio) * BigInt(item.cantidad);
+          totalCents += subtotalCents;
+          available++;
+          subtotal = fromCents(subtotalCents);
+        }
         return {
           item_id: item.item_id,
           producto_id: item.producto_id,
@@ -432,42 +441,33 @@ async function comparar(req, res) {
           cantidad: item.cantidad,
           precio: precioInfo ? precioInfo.precio : null,
           fecha_actualizacion: precioInfo ? precioInfo.fecha_actualizacion : null,
-          subtotal: precioInfo
-            ? fromCents(toCents(precioInfo.precio) * BigInt(item.cantidad))
-            : null,
+          subtotal,
         };
       });
 
-      const disponibles = items.filter((i) => i.precio !== null);
-      const total = fromCents(disponibles.reduce((sum, i) => sum + toCents(i.subtotal), 0n));
-
-      return {
+      return { totalCents, response: {
         supermercado_id: s.id,
         supermercado_nombre: s.nombre,
         supermercado_cadena: s.cadena,
-        total,
-        productos_disponibles: disponibles.length,
+        total: fromCents(totalCents),
+        productos_disponibles: available,
         productos_totales: items.length,
         items,
-      };
+      } };
     });
 
-    // Ordenamos por total (los que tienen todo primero, luego por precio)
-    supermercados.sort((a, b) => {
-      // Primero: los que tienen más productos disponibles
-      if (a.productos_disponibles !== b.productos_disponibles) {
-        return b.productos_disponibles - a.productos_disponibles;
-      }
-      // Después: más barato primero
-      const difference = toCents(a.total) - toCents(b.total);
-      if (difference !== 0n) return difference < 0n ? -1 : 1;
-      return a.supermercado_id - b.supermercado_id;
+    // Sort exact cents without reading back the formatted amounts in the response.
+    ranked.sort((a, b) => {
+      const coverage = b.response.productos_disponibles - a.response.productos_disponibles;
+      if (coverage !== 0) return coverage;
+      if (a.totalCents !== b.totalCents) return a.totalCents < b.totalCents ? -1 : 1;
+      return a.response.supermercado_id - b.response.supermercado_id;
     });
 
     return res.json({
       lista: listaResult.rows[0],
       items_count: itemsResult.rows.length,
-      supermercados,
+      supermercados: ranked.map(({ response }) => response),
     });
   } catch (err) {
     if (client) {
