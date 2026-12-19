@@ -42,6 +42,21 @@ test('duplicates, different branches, discounts and future dates are held out', 
 });
 
 
+test('Open Prices checks proximity within the normalized brand without picking an ambiguous branch', () => {
+  const stores = [store, { ...store, cadena: 'Otra cadena', id_local: '9102' },
+    { ...store, cadena: 'CADÉNA  FICTICIA', lat: 40.4506, id_local: '9103' }];
+  const items = [price,
+    { ...price, id: 21, location: { ...location, osm_brand: ' OTRA CADENA ' } },
+    { ...price, id: 22, location: { ...location, osm_lat: 40.4503 } },
+    { ...price, id: 23, location: { ...location, osm_lat: 40.45061 } },
+    { ...price, id: 24, location: { ...location, osm_brand: 'Tercera cadena' } }];
+  const result = preview({ items }, stores, '2026-12-17', { includeCandidates: true });
+  assert.deepEqual(result.por_motivo, { candidata_revision_manual: 3, sucursal_no_univoca_entre_las_revisadas: 2 });
+  assert.deepEqual(result.candidatas.map(({ id_observacion, id_local }) => [id_observacion, id_local]),
+    [[999, '9101'], [21, '9102'], [23, '9103']]);
+  assert.equal(result.escrito_en_bd, false);
+});
+
 test('Open Prices evidence dates must be literal calendar days with a nonzero year', () => {
   const rows = ['0000-01-01', '1900-02-29', '2000-02-29', '2026-12-01'].map((date, index) =>
     ({ ...price, id: index + 1, date }));
