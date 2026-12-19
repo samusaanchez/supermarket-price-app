@@ -162,6 +162,19 @@ class PrepareMadridImportTest(unittest.TestCase):
             self.assertEqual(damaged.stdout, '')
             self.assertIn('No se completó la previsualización', damaged.stderr)
 
+    def test_preview_uses_the_comparison_identifier_format_without_normalizing_ids(self):
+        place = dict(id_epigrafe='471102', id_situacion_local='1', id_tipo_acceso_local='1',
+                     rotulo='ALCAMPO', desc_distrito_local='Distrito ficticio',
+                     coordenada_x_local='440355.59', coordenada_y_local='4472282.53',
+                     clase_vial_edificio='PASEO', desc_vial_edificio='DE PRUEBA', num_edificio='000010',
+                     fx_carga='16/12/2026')
+        for invalid_id in ('123', '1234567890123456', '９０９０２０１', '٩٠٩٠٢٠١'):
+            with self.subTest(id=invalid_id), self.assertRaisesRegex(ValueError, 'id_local inválido'):
+                preview_rows([dict(place, id_local=invalid_id)])
+        expected = ['0001', '000000000000002']
+        _, candidates = preview_rows([dict(place, id_local=ident) for ident in expected])
+        self.assertEqual([item['id_local'] for item in candidates], sorted(expected))
+
     def test_preview_rejects_repeated_column_names(self):
         required = sorted(REQUIRED_FIELDS)
         for column in ('fx_carga', 'desc_vial_edificio', 'extra'):
