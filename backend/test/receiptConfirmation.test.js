@@ -46,13 +46,13 @@ test('only a confirmed active branch receives a price and history entry', {
   await client.connect();
   t.after(() => client.end());
   await client.query(`
-    CREATE TEMP TABLE tickets (id uuid, usuario_id uuid, estado text, supermercado_id int, fecha_compra date, total_ticket numeric, updated_at timestamptz);
+    CREATE TEMP TABLE tickets (id uuid, usuario_id uuid, estado text, supermercado_id int, fecha_compra date, total_ticket numeric(10,2), updated_at timestamptz);
     CREATE TEMP TABLE supermercados (id int, activo boolean);
     CREATE TEMP TABLE productos (id uuid);
     CREATE TEMP TABLE usuarios (id uuid, confiabilidad numeric, tickets_subidos int);
-    CREATE TEMP TABLE precios (producto_id uuid, supermercado_id int, precio numeric, usuario_id uuid, confianza_usuario numeric, fuente text, fecha_actualizacion timestamptz, PRIMARY KEY (producto_id, supermercado_id));
+    CREATE TEMP TABLE precios (producto_id uuid, supermercado_id int, precio numeric(10,2), usuario_id uuid, confianza_usuario numeric, fuente text, fecha_actualizacion timestamptz, PRIMARY KEY (producto_id, supermercado_id));
     CREATE TEMP TABLE precios_historico (producto_id uuid, supermercado_id int, precio numeric, usuario_id uuid);
-    CREATE TEMP TABLE ticket_items (ticket_id uuid, texto_ocr text, producto_id uuid, precio_confirmado numeric, peso numeric, es_peso_variable boolean, estado text);
+    CREATE TEMP TABLE ticket_items (ticket_id uuid, texto_ocr text, producto_id uuid, precio_confirmado numeric(10,2), peso numeric(10,3), es_peso_variable boolean, estado text);
     SET search_path TO pg_temp, pg_catalog;
     INSERT INTO supermercados VALUES (1, true), (2, false);`);
   await client.query('INSERT INTO tickets (id, usuario_id, estado) VALUES ($1, $2, $3)', [ticket, owner, 'pendiente']);
@@ -70,7 +70,8 @@ test('only a confirmed active branch receives a price and history entry', {
     });
     return [response.status, await response.json()];
   }
-  const base = { supermercado_id: 1, items: [item], fecha_compra: '2024-02-29' };
+  const base = { supermercado_id: 1, items: [{ ...item, precio: '1.2400', peso: '0.540', es_peso_variable: true }],
+    fecha_compra: '2024-02-29', total_ticket: '6.70' };
   const [noItems, invalid] = await confirm({ ...base, items: [{ producto_id: null }] });
   assert.equal(noItems, 400);
   assert.equal(invalid.error.code, 'ITEMS_REQUERIDOS');
@@ -89,6 +90,12 @@ test('only a confirmed active branch receives a price and history entry', {
   assert.equal((await confirm(base))[0], 409);
   assert.deepEqual((await client.query('SELECT supermercado_id, precio::float FROM precios_historico')).rows,
     [{ supermercado_id: 1, precio: 1.24 }]);
-  assert.equal((await client.query('SELECT fecha_compra::text FROM tickets')).rows[0].fecha_compra, '2024-02-29');
+  assert.deepEqual((await client.query('SELECT supermercado_id, precio::text, fuente FROM precios')).rows,
+    [{ supermercado_id: 1, precio: '1.24', fuente: 'ticket' }]);
+  assert.deepEqual((await client.query(`SELECT producto_id, precio_confirmado::text, peso::text, es_peso_variable, texto_ocr
+    FROM ticket_items WHERE ticket_id = $1`, [ticket])).rows,
+    [{ producto_id: product, precio_confirmado: '1.24', peso: '0.540', es_peso_variable: true, texto_ocr: item.texto_ocr }]);
+  assert.deepEqual((await client.query('SELECT fecha_compra::text, total_ticket::text FROM tickets')).rows,
+    [{ fecha_compra: '2024-02-29', total_ticket: '6.70' }]);
   assert.equal((await client.query('SELECT tickets_subidos FROM usuarios')).rows[0].tickets_subidos, 1);
 });
