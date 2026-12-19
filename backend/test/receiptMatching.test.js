@@ -106,3 +106,23 @@ test('matching limits and sorts equal candidates visibly for review', {
   await client.query(`DELETE FROM productos WHERE variante <> '1'`);
   assert.equal((await matchRows(wrapped, lineas))[0].clasificacion, 'auto');
 });
+
+test('candidate confidence keeps exact boundaries and does not promote a tied top score', async () => {
+  const cases = [
+    ['FRUTA FICTICIA A', [0.3999], 'sin_match'],
+    ['FRUTA FICTICIA B', ['0.4'], 'revisar'],
+    ['FRUTA FICTICIA C', [0.7999], 'revisar'],
+    ['FRUTA FICTICIA D', ['0.8', 0.7999], 'auto'],
+    ['FRUTA FICTICIA E', [0.8, '0.8'], 'revisar'],
+    ['FRUTA FICTICIA F', [], 'sin_match'],
+  ];
+  const lineas = matchingRows({ lineas: cases.map(([texto], i) => ({ texto, precio: 1 + i / 100 })) });
+  const rows = cases.flatMap(([texto, scores]) => scores.map((similitud, i) => ({
+    texto, id: `00000000-0000-0000-0000-00000000000${i + 1}`, nombre: 'Fruta ficticia', similitud,
+  })));
+  const results = await matchRows({ query: async () => ({ rows }) }, lineas);
+  assert.deepEqual(results.map(({ texto, precio }) => ({ texto, precio })), lineas);
+  assert.deepEqual(results.map(({ clasificacion, similitud_top }) => [clasificacion, similitud_top]),
+    cases.map(([, scores, clasificacion]) => [clasificacion, Number(scores[0] ?? 0)]));
+  assert.deepEqual(results[4].candidatos.map(({ similitud }) => similitud), [0.8, '0.8']);
+});
