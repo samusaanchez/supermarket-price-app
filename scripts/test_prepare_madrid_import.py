@@ -1,5 +1,10 @@
 import csv
 import io
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
 import unittest
 
 from pyproj import Transformer
@@ -127,6 +132,35 @@ class PrepareMadridImportTest(unittest.TestCase):
         self.assertEqual(summary['filas_sin_fecha_carga'], 1)
         with self.assertRaises(ValueError):
             source_for_snapshot(summary, 'historico-2026-11')
+
+    def test_preview_cli_keeps_utf8_address_and_does_not_emit_a_partial_result(self):
+        fields = sorted(REQUIRED_FIELDS)
+        stream = io.StringIO()
+        writer = csv.DictWriter(stream, delimiter=';', fieldnames=fields)
+        writer.writeheader()
+        writer.writerow(dict(id_local='9090201', id_epigrafe='471102', id_situacion_local='1',
+                             id_tipo_acceso_local='1', rotulo='ALCAMPO', desc_distrito_local='Distrito ficticio',
+                             coordenada_x_local='440355.59', coordenada_y_local='4472282.53',
+                             clase_vial_edificio='PASEO', desc_vial_edificio='FICCIÓN', num_edificio='000010',
+                             fx_carga='16/12/2026'))
+        data = stream.getvalue().encode('utf-8-sig')
+        self.assertIn(b'\r\n', data)
+        cli = Path(__file__).with_name('preview_madrid_stores.py')
+        with tempfile.TemporaryDirectory() as directory:
+            pathname = Path(directory) / 'actividades-ficticias.csv'
+            arguments = [sys.executable, str(cli), str(pathname), '--include-candidates']
+            pathname.write_bytes(data)
+            intact = subprocess.run(arguments, capture_output=True, text=True, encoding='utf-8', timeout=10)
+            self.assertEqual(intact.returncode, 0, intact.stderr)
+            self.assertEqual(intact.stderr, '')
+            report = json.loads(intact.stdout)
+            self.assertEqual(report['fechas_carga'], ['16/12/2026'])
+            self.assertEqual([row['direccion'] for row in report['sucursales']], ['PASEO FICCIÓN 10'])
+            pathname.write_bytes(data.replace('FICCIÓN'.encode(), b'FICCI\xffN'))
+            damaged = subprocess.run(arguments, capture_output=True, text=True, encoding='utf-8', timeout=10)
+            self.assertEqual(damaged.returncode, 1)
+            self.assertEqual(damaged.stdout, '')
+            self.assertIn('No se completó la previsualización', damaged.stderr)
 
     def test_preview_rejects_repeated_column_names(self):
         required = sorted(REQUIRED_FIELDS)
