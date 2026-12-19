@@ -1,6 +1,8 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { spawnSync } = require('node:child_process');
+const { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
+const { tmpdir } = require('node:os');
 const path = require('node:path');
 const { score, scoreReferences } = require('../scripts/benchmarkReceiptOcr');
 
@@ -40,4 +42,28 @@ test('the benchmark CLI never accepts an arbitrary receipt path', () => {
     assert.match(result.stderr, /No pases rutas/);
     assert.doesNotMatch(result.stderr, /receipt-must-not-be-opened/);
   }
+});
+
+test('orientation benchmark cleans only its own temporary files when OCR is unavailable', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'orientation-benchmark-cleanup-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const sentinel = path.join(root, 'keep.txt');
+  writeFileSync(sentinel, 'unchanged');
+  const script = path.join(__dirname, '../scripts/benchmarkReceiptOcr.js');
+  const result = spawnSync(process.execPath, [script, '--orientacion'], {
+    env: { ...process.env, TMPDIR: root, TEMP: root, TMP: root, OCR_LANG_DIR: path.join(root, 'no-model') },
+    encoding: 'utf8', timeout: 10_000,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stderr, '');
+  const reports = JSON.parse(result.stdout);
+  assert.deepEqual(reports.map(({ fixture }) => fixture), ['ticket-synthetic.png', 'ticket-rates-synthetic.png']);
+  for (const { resultados } of reports) {
+    assert.deepEqual(resultados.map(({ variante }) => variante),
+      ['png_original', 'jpeg_de_lado', 'jpeg_de_lado_exif_6', 'png_auto_orientado']);
+    assert.ok(resultados.every(({ error_ocr }) => error_ocr === 'OCR_IDIOMA_NO_DISPONIBLE'));
+  }
+  assert.deepEqual(readdirSync(root), ['keep.txt']);
+  assert.equal(readFileSync(sentinel, 'utf8'), 'unchanged');
+  assert.doesNotMatch(result.stdout, /no-model/);
 });
