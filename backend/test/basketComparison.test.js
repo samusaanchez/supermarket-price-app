@@ -72,9 +72,38 @@ test('basket comparison ranks coverage before price and never substitutes anothe
   assert.equal((await compare(listId, randomUUID())).status, 404);
   assert.equal((await compare(listId, otherOwner)).status, 404);
   assert.equal((await compare(otherListId, owner)).status, 404);
-  const empty = await compare(emptyListId);
-  assert.equal(empty.status, 200);
-  assert.deepEqual((await empty.json()).supermercados, []);
+  await t.test('an empty basket is distinct from a basket without observed prices', async (cases) => {
+    const empty = await compare(emptyListId);
+    assert.equal(empty.status, 200);
+    const emptyBody = await empty.json();
+    assert.equal(emptyBody.items_count, 0);
+    assert.deepEqual(emptyBody.supermercados, []);
+
+    const unpricedList = randomUUID();
+    const unpricedItem = randomUUID();
+    const unpricedProduct = randomUUID();
+    cases.after(async () => {
+      await client.query('DELETE FROM precios WHERE producto_id = $1', [unpricedProduct]);
+      await client.query('DELETE FROM lista_items WHERE id = $1', [unpricedItem]);
+      await client.query('DELETE FROM listas_compra WHERE id = $1', [unpricedList]);
+      await client.query('DELETE FROM productos WHERE id = $1', [unpricedProduct]);
+    });
+    await client.query(`INSERT INTO listas_compra (id,usuario_id,nombre) VALUES ($1,$2,'Sin observaciones')`, [unpricedList, owner]);
+    await client.query(`INSERT INTO productos (id,nombre,marca,tamano) VALUES ($1,'TÉ FICTICIO','Marca de prueba','100 g')`, [unpricedProduct]);
+    await client.query(`INSERT INTO lista_items VALUES ($1,$2,$3,2,'2026-12-01T00:00:00Z')`, [unpricedItem, unpricedList, unpricedProduct]);
+    // An old price at an inactive branch is not an active observation.
+    await client.query(`INSERT INTO precios VALUES ($1,4,0.60,'2026-12-01T00:00:00Z')`, [unpricedProduct]);
+    const unpriced = await compare(unpricedList);
+    assert.equal(unpriced.status, 200);
+    assert.equal(unpriced.headers.get('cache-control'), 'no-store');
+    const { items_count, supermercados } = await unpriced.json();
+    assert.equal(items_count, 1);
+    assert.deepEqual(supermercados.map(({ supermercado_id, productos_disponibles, productos_totales, total, items }) => [
+      supermercado_id, productos_disponibles, productos_totales, total,
+      items.map(({ item_id, producto_id, cantidad, precio, subtotal, fecha_actualizacion }) =>
+        [item_id, producto_id, cantidad, precio, subtotal, fecha_actualizacion]),
+    ]), [1, 2, 3].map((id) => [id, 0, 1, '0.00', [[unpricedItem, unpricedProduct, 2, null, null, null]]]));
+  });
 
   let response = await compare(listId);
   assert.equal(response.status, 200);
