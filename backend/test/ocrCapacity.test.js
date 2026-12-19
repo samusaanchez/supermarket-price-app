@@ -1,7 +1,8 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const path = require('node:path');
-const { recognizeReceipt } = require('../src/services/ocrWorkerClient');
+const { readFile } = require('node:fs/promises');
+const { recognizeReceipt, recognizeReceiptBuffer } = require('../src/services/ocrWorkerClient');
 const { BUSY, createOcrGate, createOcrBudget } = require('../src/services/ocrCapacity');
 
 test('a busy OCR gate refuses a second job without creating a queue', async () => {
@@ -27,6 +28,21 @@ test('a worker stopped by its wall-clock limit returns a typed failure', async (
   await assert.rejects(recognizeReceipt(fixture, { timeoutMs: 1 }), { code: 'OCR_TIEMPO_AGOTADO' });
 });
 
+
+test('the same synthetic PNG gives the same OCR result from disk and memory', {
+  skip: process.env.RECEIPT_OCR_SMOKE !== '1' && 'Configura RECEIPT_OCR_SMOKE=1 para probar el motor',
+  timeout: 15_000,
+}, async () => {
+  const fixture = path.join(__dirname, 'ticket-synthetic.png');
+  const original = await readFile(fixture);
+  const inMemory = Buffer.from(original);
+  const diskResult = await recognizeReceipt(fixture);
+  const memoryResult = await recognizeReceiptBuffer(inMemory);
+  assert.match(diskResult, /LECHE ENTERA/);
+  assert.equal(memoryResult, diskResult);
+  assert.deepEqual(inMemory, original);
+  assert.deepEqual(await readFile(fixture), original);
+});
 
 test('OCR quota is per user and expires without reserving work for users over quota', async () => {
   const store = createOcrBudget({ limit: 2, windowMs: 5000, maxKeys: 4 });
