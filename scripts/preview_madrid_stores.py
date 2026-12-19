@@ -78,7 +78,8 @@ def preview(stream):
             continue
         r = {k: raw[k].strip() for k in REQUIRED_FIELDS}
         local_id = r['id_local']
-        if not local_id.isdecimal():
+        # Same literal ID constraint as offline comparison and import review.
+        if not re.fullmatch(r'[0-9]{4,15}', local_id):
             raise ValueError(f'id_local inválido en la línea {records.line_num}')
         chain = ALIASES.get(normalizar_rotulo(r['rotulo']))
         if not chain:
