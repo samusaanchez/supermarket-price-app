@@ -59,6 +59,28 @@ test('catalog detail returns only the current viewer rating and does not allow s
       mi_calidad: ownScores[0], mi_precio: ownScores[1],
     });
   }
+  await t.test('prices and dates stay with the exact product and active branch', async () => {
+    const alternative = randomUUID();
+    await db.query('INSERT INTO productos (id, nombre) VALUES ($1, $2)', [alternative, 'Producto ficticio']);
+    await db.query(`INSERT INTO supermercados VALUES
+      (11,'Centro ficticio','Cadena ficticia',true), (22,'Centro ficticio','Cadena ficticia',true),
+      (33,'Centro ficticio','Cadena ficticia',true), (44,'Centro ficticio','Cadena ficticia',false)`);
+    await db.query(`INSERT INTO precios VALUES
+      (1,$1,11,1.60,0.75,'2026-12-03T10:00:00Z'), (2,$1,22,1.10,0.55,'2026-12-01T10:00:00Z'),
+      (3,$1,44,0.01,0.95,'2026-12-05T10:00:00Z'), (4,$2,33,0.20,0.90,'2026-12-04T10:00:00Z')`,
+    [product, alternative]);
+    const response = await detail(viewerA);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const { producto, precios } = await response.json();
+    assert.equal(producto.id, product);
+    assert.deepEqual(precios.map(({ supermercado_id, supermercado_nombre, precio, fecha_actualizacion }) =>
+      [supermercado_id, supermercado_nombre, Number(precio), fecha_actualizacion]), [
+      [22, 'Centro ficticio', 1.10, '2026-12-01T10:00:00.000Z'],
+      [11, 'Centro ficticio', 1.60, '2026-12-03T10:00:00.000Z'],
+    ]);
+  });
+
   const submit = (body) => fetch(`${root}/${product}/valoraciones`, {
     method: 'POST', headers: { ...headers(viewerA), 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
