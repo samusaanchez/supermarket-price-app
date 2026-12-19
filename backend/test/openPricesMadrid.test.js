@@ -42,6 +42,18 @@ test('duplicates, different branches, discounts and future dates are held out', 
 });
 
 
+test('Open Prices evidence dates must be literal calendar days with a nonzero year', () => {
+  const rows = ['0000-01-01', '1900-02-29', '2000-02-29', '2026-12-01'].map((date, index) =>
+    ({ ...price, id: index + 1, date }));
+  for (const date of rows.slice(0, 2).map((row) => row.date)) {
+    assert.throws(() => preview({ items: [] }, [store], date), /fecha del informe/);
+  }
+  const report = preview({ items: rows }, [store], '2026-12-17', { includeCandidates: true });
+  assert.deepEqual(report.por_motivo, { fecha_o_importe_no_comparable: 2, candidata_revision_manual: 2 });
+  assert.deepEqual(report.candidatas.map(({ fecha_observada }) => fecha_observada), ['2000-02-29', '2026-12-01']);
+  assert.equal(report.escrito_en_bd, false);
+});
+
 test('Open Prices CLI rejects damaged local text without emitting a partial comparison', (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), 'open-prices-encoding-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
