@@ -104,6 +104,31 @@ test('catalog search and listings keep global, active and inactive branches dist
   const otherBranch = await get('q=cafe%20ambar&supermercado_id=20');
   assert.equal(otherBranch.status, 200);
   assert.deepEqual((await otherBranch.json()).productos, []);
+  // A close alternative can still be suggested, but keeps its own ID, brand,
+  // branch-specific price and observation date.
+  await db.query(`INSERT INTO productos (id, nombre, marca) VALUES
+      ('d','BEBIDA DE LIMÓN SIN AZÚCAR','SIERRA LÚNA'), ('e','BEBIDA DE LIMÓN SIN AZÚCAR','SIERRA LOMA');
+    INSERT INTO precios (producto_id, precio, supermercado_id, fecha_actualizacion) VALUES
+      ('d',2.20,10,'2026-04-15T09:00:00Z'), ('e',2.85,10,'2026-04-13T09:00:00Z'),
+      ('e',1.90,20,'2026-04-17T09:00:00Z');`);
+  const brandSearch = `q=${encodeURIComponent('bebida de limon sin azucar sierra luna')}`;
+  const resultRows = async (params) => {
+    const response = await get(params);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    return (await response.json()).productos.map(({ id, marca, precio_actual, fecha_precio }) =>
+      [id, marca, precio_actual === null ? null : Number(precio_actual), fecha_precio]);
+  };
+  assert.deepEqual(await resultRows(brandSearch), [
+    ['d', 'SIERRA LÚNA', null, null], ['e', 'SIERRA LOMA', null, null],
+  ]);
+  assert.deepEqual(await resultRows(`${brandSearch}&supermercado_id=10`), [
+    ['d', 'SIERRA LÚNA', 2.20, '2026-04-15T09:00:00.000Z'], ['e', 'SIERRA LOMA', 2.85, '2026-04-13T09:00:00.000Z'],
+  ]);
+  assert.deepEqual(await resultRows(`${brandSearch}&supermercado_id=20`), [
+    ['e', 'SIERRA LOMA', 1.90, '2026-04-17T09:00:00.000Z'],
+  ]);
+
   const dateOnly = await get('q=15%2F04%2F2026');
   assert.equal(dateOnly.status, 200);
   assert.deepEqual((await dateOnly.json()).productos, []);
