@@ -137,6 +137,15 @@ test('real HTTP cycle: confirm a synthetic receipt and refresh the exact branch 
   assert.equal(absent.headers.get('cache-control'), 'no-store');
   assert.equal((await request(`/tickets/${ticket.id}/foto`, { bearer })).status, 200);
 
+  const storedImagePath = path.join(file.directory, file.filename);
+  const pendingTicket = async () => (await conn.query(`SELECT estado, supermercado_id, fecha_compra, total_ticket, updated_at
+    FROM tickets WHERE id = $1`, [ticket.id])).rows;
+  const pendingBeforePreview = await pendingTicket();
+  assert.equal(pendingBeforePreview.length, 1);
+  assert.equal(pendingBeforePreview[0].supermercado_id, null);
+  assert.equal(pendingBeforePreview[0].fecha_compra, null);
+  assert.deepEqual(await readFile(storedImagePath), image);
+
   const configuredModel = process.env.OCR_LANG_DIR;
   process.env.OCR_LANG_DIR = 'test-invalid-relative-model-path';
   try {
@@ -151,6 +160,9 @@ test('real HTTP cycle: confirm a synthetic receipt and refresh the exact branch 
     if (configuredModel == null) delete process.env.OCR_LANG_DIR;
     else process.env.OCR_LANG_DIR = configuredModel;
   }
+  assert.deepEqual(await pendingTicket(), pendingBeforePreview);
+  assert.deepEqual(await snapshot(), before);
+  assert.deepEqual(await readFile(storedImagePath), image);
   const ocr = await request(`/tickets/${ticket.id}/ocr`, { method: 'POST', bearer });
   assert.equal(ocr.status, 200);
   assert.equal(ocr.headers.get('cache-control'), 'no-store');
@@ -171,6 +183,8 @@ test('real HTTP cycle: confirm a synthetic receipt and refresh the exact branch 
   assert.deepEqual(possibleBranches.map(({ id }) => id), [branchId]);
   assert.deepEqual(lineas, [{ texto: 'LECHE ENTERA', precio: 1.29 }, { texto: 'ARROZ REDONDO', precio: 2.15 }]);
   assert.deepEqual(await snapshot(), before);
+  assert.deepEqual(await pendingTicket(), pendingBeforePreview);
+  assert.deepEqual(await readFile(storedImagePath), image);
   const matches = await request('/tickets/emparejar', { method: 'POST', body: { lineas }, bearer });
   assert.equal(matches.status, 200);
   const { resultados } = await matches.json();
