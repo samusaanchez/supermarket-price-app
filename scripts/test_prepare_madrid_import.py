@@ -39,6 +39,19 @@ class PrepareMadridImportTest(unittest.TestCase):
         self.assertAlmostEqual(rows[0]['lng'], -3.70285, places=4)
         self.assertTrue(all(r['revision'] == 'pendiente' for r in rows))
 
+    def test_candidate_pair_distance_and_address_are_only_checked_within_exact_chain(self):
+        a = candidate('1', address='  Paseo Ficción 1 ')
+        other_chain = candidate('2', chain='Dia', address='PASEO FICCION 1')
+        exact_boundary = candidate('3', x=a['x_utm'] + 50, address='Paseo de Prueba 3')
+        beyond_boundary = candidate('4', x=a['x_utm'] - 51, address='Paseo de Prueba 4')
+        same_address_far_away = candidate('5', x=a['x_utm'] + 150, address='PASEO FICCION 1')
+        summary, rows = prepare([other_chain, exact_boundary, beyond_boundary, a, same_address_far_away], [])
+        self.assertEqual([(r['id_local'], r['posibles_duplicados_censo']) for r in rows],
+                         [('2', []), ('3', ['1']), ('4', []), ('1', ['3', '5']), ('5', ['1'])])
+        self.assertEqual(rows[3]['direccion'], a['direccion'])
+        self.assertEqual(summary['locales_con_posibles_duplicados'], 3)
+        self.assertFalse(summary['listo_para_importar'])
+
     def test_matches_existing_using_lat_lng_and_flags_nonempty_result(self):
         row = candidate('1', chain='Carrefour')
         transform = Transformer.from_crs(25830, 4326, always_xy=True)
