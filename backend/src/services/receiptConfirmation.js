@@ -1,3 +1,5 @@
+const { isReceiptCalendarDay } = require('./receiptDate');
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_ITEMS = 250;
 
@@ -21,12 +23,6 @@ function decimal(value, decimals, max, allowZero = false) {
   return value;
 }
 
-function calendarDate(value) {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000-')) return false;
-  const date = new Date(`${value}T00:00:00Z`);
-  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
-}
-
 function confirmationInput(body) {
   const { supermercado_id, fecha_compra, total_ticket, items } = body ?? {};
   if (!Number.isInteger(supermercado_id) || supermercado_id <= 0 || supermercado_id > 2147483647) {
@@ -35,7 +31,7 @@ function confirmationInput(body) {
   if (!Array.isArray(items) || !items.length || items.length > MAX_ITEMS) {
     throw new ReceiptInputError('ITEMS_REQUERIDOS', `Envía entre 1 y ${MAX_ITEMS} líneas.`);
   }
-  if (fecha_compra != null && !calendarDate(fecha_compra)) {
+  if (fecha_compra != null && !isReceiptCalendarDay(fecha_compra)) {
     throw new ReceiptInputError('FECHA_INVALIDA', 'La fecha de compra no es válida.');
   }
   const total = total_ticket == null ? null : decimal(total_ticket, 2, 1e8, true);
