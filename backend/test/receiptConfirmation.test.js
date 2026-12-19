@@ -53,6 +53,23 @@ test('decimal strings keep their precision until receipt input is validated', ()
   assert.equal(exact.total_ticket, 0);
 });
 
+test('receipt confirmation validates the entire bounded selection without dropping the last price', () => {
+  const items = Array.from({ length: 250 }, (_, index) => ({
+    producto_id: `00000000-0000-0000-0000-${String(index + 1).padStart(12, '0')}`,
+    precio: index === 249 ? '9999.990' : '0.01',
+  }));
+  const body = { supermercado_id: 1, items };
+  const checked = confirmationInput(body);
+  assert.deepEqual(checked.items.map(({ producto_id, precio }) => [producto_id, precio]),
+    items.map(({ producto_id, precio }) => [producto_id, Number(precio)]));
+  assert.throws(() => confirmationInput({ ...body, items: [...items, { producto_id: null }] }),
+    { code: 'ITEMS_REQUERIDOS' });
+  for (const precio of ['0', '0.009', '9999.991', '10000.00']) {
+    assert.throws(() => confirmationInput({ ...body, items: [...items.slice(0, -1), { ...items.at(-1), precio }] }),
+      { code: 'PRECIO_INVALIDO' });
+  }
+});
+
 test('only a confirmed active branch receives a price and history entry', {
   skip: !DB && 'Configura RECEIPT_PHOTO_TEST_DB con un PostgreSQL de pruebas',
 }, async (t) => {
