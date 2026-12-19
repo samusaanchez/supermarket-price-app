@@ -153,6 +153,10 @@ const MERCHANT_VARIANTS = {
   Dia: '(?: MARKET| GO)?',
 };
 const MERCHANT_TAIL = '(?: SUPERMERCADOS?)?(?: S[ ]?A[ ]?U?| S[ ]?L[ ]?U?)?';
+// The fixed, non-global patterns do not keep match state between receipts.
+const MERCHANT_PATTERNS = [...CHAINS, 'Dia'].map((brand) => [brand, new RegExp(
+  `^(?:(?:SUPER|HIPER)MERCADOS? )?${normalize(brand)}${MERCHANT_VARIANTS[brand] ?? ''}${MERCHANT_TAIL}$`,
+)]);
 const STREET = /^(?:C\s*\/\s*|(?:CALLE|AVDA|AV|AVENIDA|PLAZA|PZA|PASEO|CTRA|CARRETERA|RONDA)\.?\s+)\p{L}/u;
 const HOUSE_NUMBER = /(?:^|\s)\d{1,4}(?:\s*[A-Z])?(?=\s|[,.)]|$)/;
 
@@ -167,8 +171,7 @@ function findChain(lines) {
     const banner = /^(?:[A-Z]\s+)?([*\s\u2013\u2014-]+)(.*?)([*\s\u2013\u2014-]+)$/.exec(value);
     const title = banner?.[1].includes('*') && banner[3].includes('*') ? banner[2] : value;
     const signature = title.replace(/[.,]/g, ' ').trim().replace(/\s+/g, ' ');
-    for (const brand of [...CHAINS, 'Dia']) {
-      const pattern = new RegExp(`^(?:(?:SUPER|HIPER)MERCADOS? )?${normalize(brand)}${MERCHANT_VARIANTS[brand] ?? ''}${MERCHANT_TAIL}$`);
+    for (const [brand, pattern] of MERCHANT_PATTERNS) {
       if (pattern.test(signature)) brands.add(brand);
     }
   }
