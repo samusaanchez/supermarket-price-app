@@ -161,6 +161,24 @@ test('census coverage flags the existing 20 percent boundary without declaring c
   assert.throws(() => compare(before(10), { ...next(8), fechas_carga: ['15/12/2026'] }), /posterior/);
 });
 
+test('unchanged total count does not hide a chain that is missing from the new census cut', () => {
+  const retained = Array.from({ length: 8 }, (_, i) => row(String(6400 + i)));
+  const vanished = [row('6500', undefined, { cadena: 'Cadena ausente' }), row('6501', undefined, { cadena: 'Cadena ausente' })];
+  const added = [row('6600'), row('6601')];
+  const report = compare(snapshot('15/12/2026', ...retained, ...vanished),
+    snapshot('16/12/2026', ...added, ...retained), { includeDetails: true });
+  assert.equal(report.locales_anteriores, 10);
+  assert.equal(report.locales_nuevos, 10);
+  assert.deepEqual(report.avisos_cobertura, ['alguna_cadena_anterior_ya_no_aparece']);
+  assert.deepEqual(report.cambios.map(({ id_local, estado }) => [id_local, estado]), [
+    ['6500', 'ausente_no_confirmada'], ['6501', 'ausente_no_confirmada'],
+    ['6600', 'alta_para_revision'], ['6601', 'alta_para_revision'],
+  ]);
+  assert.equal(report.completitud_verificada, false);
+  assert.equal(report.ausencias_indican_cierre, false);
+  assert.equal(report.escribe_bd, false);
+});
+
 test('a district missing from one census cut does not prove closures or later openings', () => {
   const retained = Array.from({ length: 8 }, (_, i) => row(String(4100 + i), undefined,
     { distrito: 'Distrito Sierra de Prueba' }));
