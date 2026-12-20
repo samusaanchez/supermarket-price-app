@@ -57,6 +57,19 @@ test('Open Prices checks proximity within the normalized brand without picking a
   assert.equal(result.escrito_en_bd, false);
 });
 
+test('Open Prices preserves the distance cutoff for latitude and longitude offsets', () => {
+  // At this latitude these offsets are about 49.82 m and 50.26 m north,
+  // 49.92 m and 50.35 m east. Neither point depends on a rounding tie.
+  const deltas = [[0.000448, 0], [0.000452, 0], [0, 0.000590], [0, 0.000595]];
+  const items = deltas.map(([dLat, dLng], index) => ({ ...price, id: index + 1,
+    location: { ...location, osm_lat: store.lat + dLat, osm_lon: store.lng + dLng } }));
+  const result = preview({ items }, [store], '2026-12-17', { includeCandidates: true });
+  assert.deepEqual(result.por_motivo, { candidata_revision_manual: 2, sucursal_no_univoca_entre_las_revisadas: 2 });
+  assert.deepEqual(result.candidatas.map(({ id_observacion, id_local }) => [id_observacion, id_local]),
+    [[1, store.id_local], [3, store.id_local]]);
+  assert.equal(result.escrito_en_bd, false);
+});
+
 test('Open Prices evidence dates must be literal calendar days with a nonzero year', () => {
   const rows = ['0000-01-01', '1900-02-29', '2000-02-29', '2026-12-01'].map((date, index) =>
     ({ ...price, id: index + 1, date }));
