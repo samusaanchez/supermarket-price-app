@@ -24,6 +24,20 @@ test('Madrid import requires explicit review and official source for the same ch
   await assert.rejects(importStores(client, input(row), [{ ...proof('9001'), evidencia_url: 'https://www.dia.es' }]), /dominio oficial/);
 });
 
+test('Madrid preflight keeps each review bound to the exact literal census identifier', () => {
+  const selected = candidate('09001', 40.41001, -3.71001);
+  const other = candidate('9001', 40.41002, -3.71002);
+  const source = input(other, selected);
+  const review = { ...proof(selected.id_local), direccion: other.direccion, lat: other.lat, lng: other.lng };
+  assert.deepEqual(inputRows(source, [review]), [{ ...selected,
+    evidencia_url: review.evidencia_url, observado_el: '2026-12-16',
+  }]);
+  assert.deepEqual(inputRows(source, [proof(other.id_local)]).map(({ id_local, direccion }) => [id_local, direccion]),
+    [[other.id_local, other.direccion]]);
+  assert.throws(() => inputRows(input(other), [review]), /Fila del censo no válida/);
+  assert.throws(() => inputRows(source, [{ ...review, id_local: 9001 }]), /id_local único/);
+});
+
 test('duplicate municipal identifiers fail preflight without an SQL write', async () => {
   const candidateA = candidate('9101', 40.415, -3.700);
   const candidateB = { ...candidateA, direccion: 'Calle Ficticia 12' };
