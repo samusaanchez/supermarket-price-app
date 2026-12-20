@@ -42,6 +42,19 @@ test('duplicates, different branches, discounts and future dates are held out', 
 });
 
 
+test('Open Prices does not confuse a declared duplicate with an independently dated equal price', () => {
+  const items = [
+    { ...price, id: 31 }, { ...price, id: 32, date: '2026-12-02' },
+    { ...price, id: 33, duplicate_of: 31 }, { ...price, id: 34, duplicate_of: 9999 },
+    { ...price, id: 35 }, { ...price, id: 35, price: 2.29 },
+  ];
+  const report = preview({ items }, [store], '2026-12-17', { includeCandidates: true });
+  assert.deepEqual(report.por_motivo, { candidata_revision_manual: 2, id_no_valido_o_duplicado: 4 });
+  assert.deepEqual(report.candidatas.map(({ id_observacion, fecha_observada, importe }) =>
+    [id_observacion, fecha_observada, importe]), [[31, '2026-12-01', 1.29], [32, '2026-12-02', 1.29]]);
+  assert.equal(report.escrito_en_bd, false);
+});
+
 test('Open Prices checks proximity within the normalized brand without picking an ambiguous branch', () => {
   const stores = [store, { ...store, cadena: 'Otra cadena', id_local: '9102' },
     { ...store, cadena: 'CADÉNA  FICTICIA', lat: 40.4506, id_local: '9103' }];
