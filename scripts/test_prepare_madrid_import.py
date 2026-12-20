@@ -162,6 +162,36 @@ class PrepareMadridImportTest(unittest.TestCase):
             self.assertEqual(damaged.stdout, '')
             self.assertIn('No se completó la previsualización', damaged.stderr)
 
+    def test_preview_cli_distinguishes_quoted_fields_from_delimiters_and_record_breaks(self):
+        fields = sorted(REQUIRED_FIELDS | {'notas_ficticias'})
+        stream = io.StringIO()
+        writer = csv.DictWriter(stream, delimiter=';', fieldnames=fields)
+        writer.writeheader()
+        place = dict(id_epigrafe='471102', id_situacion_local='1', id_tipo_acceso_local='1',
+                     rotulo='ALCAMPO', desc_distrito_local='Distrito ficticio',
+                     coordenada_x_local='440355.59', coordenada_y_local='4472282.53',
+                     clase_vial_edificio='CALLE', desc_vial_edificio='FICCIÓN; TRAMO',
+                     num_edificio='000010', fx_carga='16/12/2026')
+        writer.writerow(dict(place, id_local='0001', notas_ficticias='Una nota\r\ncon otra línea'))
+        writer.writerow(dict(place, id_local='0002', num_edificio='000012', notas_ficticias='Última nota'))
+        cli = Path(__file__).with_name('preview_madrid_stores.py')
+        with tempfile.TemporaryDirectory() as directory:
+            pathname = Path(directory) / 'actividades-ficticias.csv'
+            args = [sys.executable, str(cli), str(pathname), '--include-candidates']
+            pathname.write_bytes(stream.getvalue().encode('utf-8-sig'))
+            result = subprocess.run(args, capture_output=True, text=True, encoding='utf-8', timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = json.loads(result.stdout)
+            self.assertEqual(report['candidatos'], 2)
+            self.assertEqual(report['filas_sin_fecha_carga'], 0)
+            self.assertEqual([(row['id_local'], row['direccion']) for row in report['sucursales']],
+                             [('0001', 'CALLE FICCIÓN; TRAMO 10'), ('0002', 'CALLE FICCIÓN; TRAMO 12')])
+            pathname.write_bytes((stream.getvalue() + '\"Nota sin cerrar\r\n').encode('utf-8-sig'))
+            failed = subprocess.run(args, capture_output=True, text=True, encoding='utf-8', timeout=10)
+            self.assertEqual(failed.returncode, 1)
+            self.assertEqual(failed.stdout, '')
+            self.assertIn('No se completó la previsualización', failed.stderr)
+
     def test_preview_uses_the_comparison_identifier_format_without_normalizing_ids(self):
         place = dict(id_epigrafe='471102', id_situacion_local='1', id_tipo_acceso_local='1',
                      rotulo='ALCAMPO', desc_distrito_local='Distrito ficticio',
