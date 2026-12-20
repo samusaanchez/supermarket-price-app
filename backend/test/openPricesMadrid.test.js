@@ -69,6 +69,19 @@ test('Open Prices evidence dates must be literal calendar days with a nonzero ye
   assert.equal(report.escrito_en_bd, false);
 });
 
+test('Open Prices separates analyzed observations from the optional response total', () => {
+  const items = Array.from({ length: 500 }, (_, index) => ({ ...price, id: index + 1 }));
+  for (const total of [undefined, 499, '500', 500.5, Number.MAX_SAFE_INTEGER + 1, 500, 501]) {
+    const report = preview({ items, total }, [store], '2026-12-17');
+    assert.equal(report.analizadas, 500);
+    assert.equal(report.total_en_respuesta, [500, 501].includes(total) ? total : null);
+    assert.deepEqual(report.por_motivo, { candidata_revision_manual: 500 });
+    assert.equal(report.candidatas, undefined);
+    assert.equal(report.escrito_en_bd, false);
+  }
+  assert.throws(() => preview({ items: [...items, { ...price, id: 501 }], total: 501 }, [store], '2026-12-17'), /hasta 500/);
+});
+
 test('Open Prices CLI rejects damaged local text without emitting a partial comparison', (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), 'open-prices-encoding-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
