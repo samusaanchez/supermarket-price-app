@@ -367,6 +367,21 @@ test('OCR does not promote a reference price after a duplicated measurement mult
   assert.ok(revision.dudas[0].motivos.includes('varios_importes'));
 });
 
+test('OCR diagnostics distinguish source line numbers from kept-item indices', () => {
+  const result = analizarLineas([
+    '', ' IVA 0,34', '', 'CAFE MOLIDO 1,29', '   ', 'ARROZ LARGO 2,1O',
+    'PLATANO 0,450 kg 0,90', '', 'TOTAL 2,19', '',
+  ].join('\r\n'));
+  assert.deepEqual(result.lineas, [
+    { texto: 'CAFE MOLIDO', precio: 1.29 }, { texto: 'PLATANO 0,450 kg', precio: 0.90 },
+  ]);
+  assert.deepEqual(result.revision, { dudas: [{ indice: 1, motivos: ['peso'] }], omitidas: [
+    { linea: 2, motivo: 'pago_impuesto_o_cabecera' },
+    { linea: 6, motivo: 'importe_final_no_claro' },
+    { linea: 9, motivo: 'pago_impuesto_o_cabecera' },
+  ] });
+});
+
 test('OCR notes clearly unreadable amounts without guessing or treating IDs as prices', () => {
   const { lineas, revision } = analizarLineas([
     'PAN 1 29 €', 'YOGUR 1;20', 'LECHE l,20 EUR', 'QUESO 1,2O',
