@@ -309,6 +309,36 @@ test('real HTTP cycle: confirm a synthetic receipt and refresh the exact branch 
   const history = await conn.query('SELECT producto_id, supermercado_id, precio FROM precios_historico WHERE producto_id = ANY($1::uuid[])', [product.rows.map(({ id }) => id)]);
   assert.deepEqual(history.rows, [{ producto_id: productId, supermercado_id: branchId, precio: '1.29' }]);
 
+  await t.test('confirmed same-name products retain their own current and historical price', async () => {
+    const { rows: [{ usuario_id: owner }] } = await conn.query('SELECT usuario_id FROM tickets WHERE id = $1', [ticket.id]);
+    const { rows: [{ id: pending }] } = await conn.query(`INSERT INTO tickets (usuario_id, foto_url, estado)
+      VALUES ($1, $2, 'pendiente') RETURNING id`, [owner, `/private-tickets/${randomUUID()}.png`]);
+    const { rows: [{ id: small }, { id: large }] } = await conn.query(`INSERT INTO productos (nombre, marca, tamano, presentacion)
+      VALUES ('AVENA', 'LAGO', '250 g', 'BOLSA'), ('AVENA', 'LAGO', '500 g', 'BOLSA') RETURNING id`);
+    await conn.query(`INSERT INTO precios (producto_id, supermercado_id, precio, fuente) VALUES
+      ($1,$3,1.09,'manual'), ($2,$3,2.05,'manual'), ($1,$4,1.11,'manual'), ($2,$4,2.10,'manual')`,
+    [small, large, branchId, otherBranchId]);
+    const prior = await snapshot();
+    const confirmed = await request(`/tickets/${pending}/confirmar`, { method: 'POST', bearer, body: { supermercado_id: branchId,
+      items: [{ producto_id: large, texto_ocr: 'AVENA LAGO', precio: 1.81 }, { producto_id: small, texto_ocr: 'AVENA LAGO', precio: 0.91 }],
+    } });
+    assert.equal(confirmed.status, 200);
+    assert.equal((await confirmed.json()).precios_actualizados, 2);
+    const ids = new Set([small, large]);
+    const affected = ({ producto_id, supermercado_id }) => ids.has(producto_id) && supermercado_id === branchId;
+    const after = await snapshot();
+    assert.deepEqual(after.filter((row) => !affected(row)), prior.filter((row) => !affected(row)));
+    const perId = (rows) => Object.fromEntries(rows.map(({ producto_id, precio }) => [producto_id, precio]));
+    const expected = { [small]: '0.91', [large]: '1.81' };
+    assert.deepEqual(perId(after.filter(affected)), expected);
+    const history = await conn.query('SELECT producto_id, supermercado_id, precio FROM precios_historico WHERE producto_id = ANY($1::uuid[])', [[small, large]]);
+    assert.equal(history.rowCount, 2);
+    assert.ok(history.rows.every(({ supermercado_id }) => supermercado_id === branchId));
+    assert.deepEqual(perId(history.rows), expected);
+    assert.deepEqual((await conn.query('SELECT producto_id, precio_confirmado FROM ticket_items WHERE ticket_id = $1 ORDER BY orden', [pending])).rows,
+      [{ producto_id: large, precio_confirmado: '1.81' }, { producto_id: small, precio_confirmado: '0.91' }]);
+  });
+
   await t.test('receipt detail preserves line ordering, decimal strings and missing product labels', async () => {
     const { rows: [{ usuario_id: owner }] } = await conn.query('SELECT usuario_id FROM tickets WHERE id = $1', [ticket.id]);
     const { rows: [{ id: pending }] } = await conn.query(`INSERT INTO tickets (usuario_id, foto_url, estado)
