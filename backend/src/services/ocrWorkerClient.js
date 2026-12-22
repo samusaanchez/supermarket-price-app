@@ -1,6 +1,8 @@
 const { execFile } = require('node:child_process');
 const { stat } = require('node:fs/promises');
 const path = require('node:path');
+const { performance } = require('node:perf_hooks');
+const { parsearCabecera, parsearLineas } = require('./receiptParsing');
 const { promisify } = require('node:util');
 const { resolveOcrLanguage } = require('./ocrLanguage');
 
@@ -20,13 +22,36 @@ async function recognizeReceipt(filePath, { timeoutMs = OCR_TIMEOUT_MS, beforeSt
     throw failure;
   }
   beforeStart?.();
-  return runWorker(filePath, langPath, timeoutMs);
+  // One wall-clock allocation for both children; never replace an existing priced result.
+  const deadline = performance.now() + timeoutMs;
+  const first = await runWorker(filePath, langPath, timeoutMs);
+  if (!/\.jpe?g$/i.test(filePath)) return first;
+  return retryWithoutReplacingEvidence(first, deadline, performance.now.bind(performance),
+    (remaining) => runWorker(filePath, langPath, remaining, ['--jpeg-rotation-only']));
 }
 
-async function runWorker(input, langPath, timeoutMs) {
+async function retryWithoutReplacingEvidence(first, deadline, now, runRetry) {
+  if (parsearLineas(first).length > 0) return first;
+  const originalHeader = parsearCabecera(first);
+  const remaining = Math.floor(deadline - now());
+  if (remaining < 2000) return first;
+  try {
+    const candidate = await runRetry(remaining);
+    if (!parsearLineas(candidate).length) return first;
+    const candidateHeader = parsearCabecera(candidate);
+    // Do not discard or splice together any recognized branch/date evidence.
+    return Object.keys(originalHeader).every((key) =>
+      originalHeader[key] == null || originalHeader[key] === candidateHeader[key]) ? candidate : first;
+  } catch {
+    // An optional second pass cannot erase the original reading.
+    return first;
+  }
+}
+
+async function runWorker(input, langPath, timeoutMs, extras = []) {
   try {
     const bytes = Buffer.isBuffer(input);
-    const job = exec(process.execPath, ['--max-old-space-size=256', WORKER_PATH, bytes ? '--stdin' : input, langPath], {
+    const job = exec(process.execPath, ['--max-old-space-size=256', WORKER_PATH, bytes ? '--stdin' : input, langPath, ...extras], {
       timeout: timeoutMs,
       killSignal: 'SIGKILL',
       maxBuffer: 256 * 1024,
@@ -63,4 +88,4 @@ async function recognizeReceiptBuffer(png, { timeoutMs = OCR_TIMEOUT_MS } = {}) 
   return runWorker(png, await resolveOcrLanguage(), timeoutMs);
 }
 
-module.exports = { recognizeReceipt, recognizeReceiptBuffer };
+module.exports = { recognizeReceipt, recognizeReceiptBuffer, retryWithoutReplacingEvidence };
