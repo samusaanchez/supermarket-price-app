@@ -473,3 +473,28 @@ test('standalone merchant signatures stay independent across receipt reads', () 
     for (const [header, expected] of inputs) assert.equal(parsearCabecera(header, now).cadena, expected, header);
   }
 });
+
+test('OCR omits RECIBIDO only as a complete amount label without reconstructing a missing product price', () => {
+  for (const label of ['RECIBIDO 5,00', 'RECIBIDO: 5.00 EUR', 'RECIBIDO: EUR 5,00', 'RECIBIDO € 5,00']) {
+    const { lineas, revision } = analizarLineas([
+      'PAN INTEGRAL 1,25', 'YOGUR NATURAL', 'TOTAL 2,50', label, 'CAMBIO 2,50',
+      'RECIBIDO ESPECIAL 2,25', 'QUESO RECIBIDO 3,10',
+    ].join('\n'));
+    assert.deepEqual(lineas, [
+      { texto: 'PAN INTEGRAL', precio: 1.25 },
+      { texto: 'RECIBIDO ESPECIAL', precio: 2.25 },
+      { texto: 'QUESO RECIBIDO', precio: 3.10 },
+    ], label);
+    assert.deepEqual(revision.omitidas, [3, 4, 5].map((linea) => ({ linea, motivo: 'pago_impuesto_o_cabecera' })));
+  }
+});
+
+test('Spanish Tesseract reads a standalone received amount without turning it into a product', {
+  skip: process.env.RECEIPT_OCR_SMOKE !== '1' && 'Configura RECEIPT_OCR_SMOKE=1 para probar el motor',
+  timeout: 15000,
+}, async () => {
+  const { recognizeReceipt } = require('../src/services/ocrWorkerClient');
+  const text = await recognizeReceipt(path.join(__dirname, 'ticket-cash-received-synthetic.png'));
+  assert.match(text, /^RECIBIDO\s*:\s*EUR\s*5,00\s*$/im);
+  assert.deepEqual(parsearLineas(text), [{ texto: 'PAN INTEGRAL', precio: 1.25 }]);
+});
